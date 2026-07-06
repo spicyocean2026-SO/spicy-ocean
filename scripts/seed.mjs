@@ -45,6 +45,38 @@ const ProfileSchema = new mongoose.Schema(
 const User = mongoose.models.User || mongoose.model("User", UserSchema);
 const Profile = mongoose.models.Profile || mongoose.model("Profile", ProfileSchema);
 
+// Minimal category, supplier and expense schemas to seed data into the same collections
+const CategorySchema = new mongoose.Schema(
+  { name: { type: String, required: true, trim: true, unique: true }, icon: String, color: String, status: { type: String, enum: ["active", "inactive"], default: "active" } },
+  { timestamps: true }
+);
+const SupplierSchema = new mongoose.Schema(
+  { supplierName: { type: String, required: true, trim: true }, phone: String, email: String, address: String, GST: String, status: { type: String, enum: ["active", "inactive"], default: "active" } },
+  { timestamps: true }
+);
+const ExpenseSchema = new mongoose.Schema(
+  {
+    date: { type: Date, required: true },
+    itemName: { type: String, required: true, trim: true },
+    category: { type: mongoose.Schema.Types.ObjectId, ref: "Category", required: true },
+    subcategory: { type: String, default: "" },
+    quantity: { type: Number, required: true, min: 0, default: 0 },
+    unit: { type: String, required: true, default: "Unit" },
+    costPerUnit: { type: Number, required: true, min: 0, default: 0 },
+    totalCost: { type: Number, required: true, min: 0, default: 0 },
+    supplier: { type: mongoose.Schema.Types.ObjectId, ref: "Supplier", required: true },
+    invoiceNumber: { type: String, default: "" },
+    paymentMethod: { type: String, default: "Cash" },
+    status: { type: String, enum: ["paid", "pending"], default: "paid" },
+    notes: { type: String, default: "" },
+  },
+  { timestamps: true }
+);
+
+const Category = mongoose.models.Category || mongoose.model("Category", CategorySchema);
+const Supplier = mongoose.models.Supplier || mongoose.model("Supplier", SupplierSchema);
+const Expense = mongoose.models.Expense || mongoose.model("Expense", ExpenseSchema);
+
 const TEST_USER = { username: "testadmin", password: "Test@1234" };
 const SAMPLE_PROFILE = {
   key: "primary",
@@ -73,6 +105,65 @@ async function main() {
     { upsert: true, new: true }
   );
   console.log("✓ Sample profile seeded:", `${SAMPLE_PROFILE.firstName} ${SAMPLE_PROFILE.lastName}`);
+
+  // Seed some categories and suppliers
+  const categories = [
+    { name: "Vegetables", icon: "", color: "green" },
+    { name: "Beverages", icon: "", color: "blue" },
+    { name: "Dairy", icon: "", color: "yellow" },
+  ];
+  const createdCategories = [];
+  for (const c of categories) {
+    const doc = await Category.findOneAndUpdate({ name: c.name }, { $set: c }, { upsert: true, new: true });
+    createdCategories.push(doc);
+  }
+  console.log(`✓ Seeded ${createdCategories.length} categories`);
+
+  const suppliers = [
+    { supplierName: "Local Farm", phone: "90000-11111" },
+    { supplierName: "Beverage Co", phone: "90000-22222" },
+  ];
+  const createdSuppliers = [];
+  for (const s of suppliers) {
+    const doc = await Supplier.findOneAndUpdate({ supplierName: s.supplierName }, { $set: s }, { upsert: true, new: true });
+    createdSuppliers.push(doc);
+  }
+  console.log(`✓ Seeded ${createdSuppliers.length} suppliers`);
+
+  // Seed sample expenses referencing the created category and supplier ids
+  const sampleExpenses = [
+    {
+      date: new Date(),
+      itemName: "Tomatoes",
+      category: createdCategories[0]._id,
+      quantity: 10,
+      unit: "kg",
+      costPerUnit: 30,
+      totalCost: 300,
+      supplier: createdSuppliers[0]._id,
+      invoiceNumber: "INV-1001",
+      paymentMethod: "Cash",
+      status: "paid",
+    },
+    {
+      date: new Date(),
+      itemName: "Milk",
+      category: createdCategories[2]._id,
+      quantity: 20,
+      unit: "ltr",
+      costPerUnit: 40,
+      totalCost: 800,
+      supplier: createdSuppliers[1]._id,
+      invoiceNumber: "INV-1002",
+      paymentMethod: "UPI",
+      status: "paid",
+    },
+  ];
+
+  for (const e of sampleExpenses) {
+    await Expense.findOneAndUpdate({ invoiceNumber: e.invoiceNumber }, { $set: e }, { upsert: true, new: true });
+  }
+  console.log(`✓ Seeded ${sampleExpenses.length} expenses`);
 
   await mongoose.disconnect();
   console.log("Done.");

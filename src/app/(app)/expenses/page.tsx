@@ -1,1 +1,1 @@
-export { default } from "@/views/ExpensesPage";
+export { default } from "@/views/ExpensesPageDynamic";

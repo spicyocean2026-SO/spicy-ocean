@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { RestaurantProvider } from "@/context/RestaurantContext";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   // Create the QueryClient once per browser session.
@@ -26,7 +25,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Sonner />
-        <RestaurantProvider>{children}</RestaurantProvider>
+        {children}
       </TooltipProvider>
     </QueryClientProvider>
   );

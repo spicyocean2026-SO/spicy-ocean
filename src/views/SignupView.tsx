@@ -2,10 +2,9 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { motion } from "framer-motion";
-import { UserPlus, Loader2, KeyRound } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, KeyRound, Loader2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
+import { AuthShell } from "@/components/AuthShell";
 import { ROLES, Role } from "@/lib/roles";
 
 const SignupView: React.FC = () => {
@@ -15,13 +14,20 @@ const SignupView: React.FC = () => {
   const [confirm, setConfirm] = useState("");
   const [role, setRole] = useState<Role>("server");
   const [creationPassword, setCreationPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [showCreationPassword, setShowCreationPassword] = useState(false);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
+    setError("");
     if (password !== confirm) {
-      toast.error("Passwords do not match");
+      const message = "Passwords do not match";
+      setError(message);
+      toast.error(message);
       return;
     }
     setLoading(true);
@@ -33,111 +39,156 @@ const SignupView: React.FC = () => {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Signup failed");
-      toast.success("Account created — please sign in");
+      toast.success("Account created. Please sign in.");
       router.replace("/login");
     } catch (err: any) {
-      toast.error(err.message || "Signup failed");
+      const message = err.message || "Signup failed";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-sm bg-card rounded-2xl border border-border shadow-sm p-7"
-      >
-        <div className="flex flex-col items-center mb-6 text-center">
-          <img src="/logo.png" alt="Spicy Ocean" className="h-14 w-14 rounded-xl object-cover mb-3" />
-          <h1 className="text-xl font-bold text-gradient">Create Account</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Requires a creation password</p>
-        </div>
+  const renderPasswordToggle = (visible: boolean, onClick: () => void, label: string) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className="absolute right-3 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-orange-100 hover:text-primary"
+      aria-label={label}
+    >
+      {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+    </button>
+  );
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Username</label>
+  return (
+    <AuthShell
+      mode="signup"
+      eyebrow="Create access"
+      title="Set up a team account"
+      subtitle="Create a role-based account for restaurant operations with secure dashboard access."
+      footerText="Already have an account?"
+      footerHref="/login"
+      footerLabel="Sign in"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="flex items-start gap-3 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="signup-username">
+              Username
+            </label>
             <input
+              id="signup-username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               autoComplete="username"
               required
               minLength={3}
-              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="choose a username"
+              className="h-12 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
+              placeholder="Choose username"
             />
           </div>
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Role</label>
+
+          <div className="space-y-2">
+            <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="signup-role">
+              Role
+            </label>
             <select
+              id="signup-role"
               value={role}
               onChange={(e) => setRole(e.target.value as Role)}
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="h-12 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 text-sm text-foreground outline-none transition-all focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
             >
               {ROLES.map((r) => (
-                <option key={r.value} value={r.value}>{r.label}</option>
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
               ))}
             </select>
           </div>
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Password</label>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="signup-password">
+            Password
+          </label>
+          <div className="relative">
             <input
-              type="password"
+              id="signup-password"
+              type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
               required
               minLength={6}
-              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="at least 6 characters"
+              className="h-12 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 pr-12 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
+              placeholder="At least 6 characters"
             />
+            {renderPasswordToggle(showPassword, () => setShowPassword((value) => !value), showPassword ? "Hide password" : "Show password")}
           </div>
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Confirm Password</label>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="signup-confirm">
+            Confirm Password
+          </label>
+          <div className="relative">
             <input
-              type="password"
+              id="signup-confirm"
+              type={showConfirm ? "text" : "password"}
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               autoComplete="new-password"
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="re-enter password"
+              className="h-12 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 pr-12 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
+              placeholder="Re-enter password"
             />
+            {renderPasswordToggle(showConfirm, () => setShowConfirm((value) => !value), showConfirm ? "Hide password" : "Show password")}
           </div>
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-primary" /> Creation Password
-            </label>
+        </div>
+
+        <div className="space-y-2">
+          <label className="flex items-center gap-1.5 text-sm font-semibold text-[#2b1a10]" htmlFor="signup-creation-password">
+            <KeyRound className="h-4 w-4 text-primary" />
+            Creation Password
+          </label>
+          <div className="relative">
             <input
-              type="password"
+              id="signup-creation-password"
+              type={showCreationPassword ? "text" : "password"}
               value={creationPassword}
               onChange={(e) => setCreationPassword(e.target.value)}
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="invite / creation password"
+              className="h-12 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 pr-12 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
+              placeholder="Invite or creation password"
             />
+            {renderPasswordToggle(
+              showCreationPassword,
+              () => setShowCreationPassword((value) => !value),
+              showCreationPassword ? "Hide creation password" : "Show creation password"
+            )}
           </div>
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-            Create Account
-          </button>
-        </form>
+        </div>
 
-        <p className="text-center text-sm text-muted-foreground mt-5">
-          Already have an account?{" "}
-          <Link href="/login" className="text-primary font-medium hover:underline">
-            Sign in
-          </Link>
-        </p>
-      </motion.div>
-    </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="group flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[linear-gradient(135deg,#ea580c,#f59e0b)] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-orange-500/25 disabled:pointer-events-none disabled:opacity-65"
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />}
+          Create Account
+        </button>
+      </form>
+    </AuthShell>
   );
 };
 

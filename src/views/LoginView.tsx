@@ -2,20 +2,22 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { motion } from "framer-motion";
-import { LogIn, Loader2 } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { toast } from "sonner";
+import { AuthShell } from "@/components/AuthShell";
 
 const LoginView: React.FC = () => {
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
+    setError("");
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -29,68 +31,84 @@ const LoginView: React.FC = () => {
       router.replace("/");
       router.refresh();
     } catch (err: any) {
-      toast.error(err.message || "Login failed");
+      const message = err.message || "Login failed";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-sm bg-card rounded-2xl border border-border shadow-sm p-7"
-      >
-        <div className="flex flex-col items-center mb-6 text-center">
-          <img src="/logo.png" alt="Spicy Ocean" className="h-14 w-14 rounded-xl object-cover mb-3" />
-          <h1 className="text-xl font-bold text-gradient">Spicy Ocean</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Sign in to continue</p>
+    <AuthShell
+      mode="login"
+      eyebrow="Welcome back"
+      title="Sign in to your dashboard"
+      subtitle="Access orders, kitchen flow, billing, and restaurant controls from one polished workspace."
+      footerText="Don't have an account?"
+      footerHref="/signup"
+      footerLabel="Create one"
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {error && (
+          <div className="flex items-start gap-3 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="login-username">
+            Username
+          </label>
+          <input
+            id="login-username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            required
+            className="h-13 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
+            placeholder="Enter your username"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Username</label>
+        <div className="space-y-2">
+          <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="login-password">
+            Password
+          </label>
+          <div className="relative">
             <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              required
-              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="your username"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Password</label>
-            <input
-              type="password"
+              id="login-password"
+              type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="••••••••"
+              className="h-13 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 pr-12 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
+              placeholder="Enter your password"
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((value) => !value)}
+              className="absolute right-3 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-orange-100 hover:text-primary"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
           </div>
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
-            Sign In
-          </button>
-        </form>
+        </div>
 
-        <p className="text-center text-sm text-muted-foreground mt-5">
-          Don&apos;t have an account?{" "}
-          <Link href="/signup" className="text-primary font-medium hover:underline">
-            Create one
-          </Link>
-        </p>
-      </motion.div>
-    </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="group flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[linear-gradient(135deg,#ea580c,#f59e0b)] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-orange-500/25 disabled:pointer-events-none disabled:opacity-65"
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />}
+          Sign In
+        </button>
+      </form>
+    </AuthShell>
   );
 };
 

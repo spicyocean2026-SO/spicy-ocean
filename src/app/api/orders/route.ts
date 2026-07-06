@@ -3,6 +3,7 @@ import { z } from "zod";
 import { connectDB } from "@/lib/mongodb";
 import { Order, makeOrderNo, serializeOrder } from "@/models/Order";
 import { publishOrdersChanged } from "@/lib/ably";
+import { resetActiveOrdersForNewDay } from "@/lib/daily-order-reset";
 import { requireRole } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
   try {
     const auth = await requireRole();
     if ("response" in auth) return auth.response;
-    await connectDB();
+    await resetActiveOrdersForNewDay();
     const sp = new URL(request.url).searchParams;
     const filter: Record<string, unknown> = {};
     const status = sp.get("status");

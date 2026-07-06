@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: "Spicy Ocean - Biggest Open Kitchen in Beach Road",
   description: "Spicy Ocean Restaurant Dashboard",
   authors: [{ name: "Lovable" }],
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
   openGraph: {
     type: "website",
     title: "Spicy Ocean - Biggest Open Kitchen in Beach Road",

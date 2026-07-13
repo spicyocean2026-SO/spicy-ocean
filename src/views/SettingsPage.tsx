@@ -8,7 +8,7 @@ import { useRestaurant } from '@/context/RestaurantContext';
 import { useRouter } from 'next/navigation';
 
 const defaultCategories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
-const dietOptions = ['VEG', 'NON_VEG'] as const;
+const foodTypeOptions = ['VEG', 'NON_VEG'] as const;
 
 const SettingsPage: React.FC = () => {
   const { isCounterAuthenticated, menuItems, addMenuItem, updateMenuItem, deleteMenuItem, settings, updateSettings, playOrderSound, changePin } = useRestaurant();
@@ -23,20 +23,20 @@ const SettingsPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editPrice, setEditPrice] = useState('');
-  const [editDiet, setEditDiet] = useState<typeof dietOptions[number]>('VEG');
-  const [diet, setDiet] = useState<typeof dietOptions[number]>('VEG');
+  const [editFoodType, setEditFoodType] = useState<typeof foodTypeOptions[number]>('VEG');
+  const [foodType, setFoodType] = useState<typeof foodTypeOptions[number]>('VEG');
 
   const startEdit = (item: typeof menuItems[number]) => {
     setEditingId(item.id);
     setEditName(item.name);
     setEditPrice(String(item.price));
-    setEditDiet(item.diet ?? 'VEG');
+    setEditFoodType(item.foodType ?? item.diet ?? 'VEG');
   };
   const cancelEdit = () => { setEditingId(null); setEditName(''); setEditPrice(''); };
   const saveEdit = (id: string) => {
     const p = parseFloat(editPrice);
     if (!editName.trim() || isNaN(p) || p < 0) { toast.error('Enter a valid name and price'); return; }
-    updateMenuItem(id, { name: editName.trim(), price: p, diet: editDiet });
+    updateMenuItem(id, { name: editName.trim(), price: p, foodType: editFoodType });
     cancelEdit();
   };
 
@@ -54,10 +54,10 @@ const SettingsPage: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !price.trim()) return;
-    addMenuItem({ name: name.trim(), price: parseFloat(price), category, diet });
+    addMenuItem({ name: name.trim(), price: parseFloat(price), category, foodType });
     setName('');
     setPrice('');
-    setDiet('VEG');
+    setFoodType('VEG');
   };
 
   const categoryOptions = useMemo(() => {
@@ -182,14 +182,14 @@ const SettingsPage: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Diet</label>
-            <select value={diet} onChange={e => setDiet(e.target.value as typeof dietOptions[number])}
+            <label className="text-sm font-medium text-foreground mb-1 block">Type</label>
+            <select value={foodType} onChange={e => setFoodType(e.target.value as typeof foodTypeOptions[number])}
               className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30">
               <option value="VEG">Veg</option>
               <option value="NON_VEG">Non-Veg</option>
             </select>
           </div>
-          <div className="flex items-end">
+          <div className="flex items-end sm:col-span-2">
             <button type="submit" className="w-full py-2.5 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2">
               <Plus className="w-4 h-4" /> Add Item
             </button>
@@ -213,7 +213,7 @@ const SettingsPage: React.FC = () => {
                       className="px-3 py-2 rounded-lg bg-muted text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
                     <input type="number" value={editPrice} onChange={e => setEditPrice(e.target.value)}
                       className="px-3 py-2 rounded-lg bg-muted text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
-                    <select value={editDiet} onChange={e => setEditDiet(e.target.value as typeof dietOptions[number])}
+                    <select value={editFoodType} onChange={e => setEditFoodType(e.target.value as typeof foodTypeOptions[number])}
                       className="px-3 py-2 rounded-lg bg-muted text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30">
                       <option value="VEG">Veg</option>
                       <option value="NON_VEG">Non-Veg</option>
@@ -228,7 +228,7 @@ const SettingsPage: React.FC = () => {
                 <>
                   <div className="min-w-0">
                     <p className="font-medium text-foreground text-sm truncate">{item.name}</p>
-                    <p className="text-xs text-muted-foreground">{item.category} · {item.diet === 'NON_VEG' ? 'Non-Veg' : 'Veg'}</p>
+                    <p className="text-xs text-muted-foreground">{item.category} · {(item.foodType ?? item.diet) === 'NON_VEG' ? 'Non-Veg' : 'Veg'}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <p className="font-semibold text-primary text-sm">₹{item.price}</p>

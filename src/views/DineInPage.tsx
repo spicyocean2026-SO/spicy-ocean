@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useRestaurant, CartLine, MenuItem, TableOrder } from '@/context/RestaurantContext';
 import TableCard from '@/components/TableCard';
 import FoodItemCard from '@/components/FoodItemCard';
+import { getFoodType } from '@/lib/foodType';
 
 const dietFilters = ['All', 'Veg', 'Non-Veg'] as const;
 const defaultCategories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
@@ -38,13 +39,7 @@ const DineInPage: React.FC = () => {
     return ordered.filter((cat, index) => ordered.indexOf(cat) === index);
   }, [menuItems]);
 
-  const getDietValue = (item: MenuItem) => {
-    if (item.diet) return item.diet;
-    const name = item.name.toLowerCase();
-    const category = item.category.toLowerCase();
-    const nonVegHints = ['chicken', 'mutton', 'prawn', 'prawns', 'fish', 'egg', 'keema', 'roast', 'meat', 'lamb', 'biryani', 'curry', 'chops', 'tandoori'];
-    return nonVegHints.some((hint) => name.includes(hint) || category.includes(hint)) ? 'NON_VEG' : 'VEG';
-  };
+  const getDietValue = (item: MenuItem) => getFoodType(item);
   const [sending, setSending] = useState(false);
   const [closing, setClosing] = useState(false);
 
@@ -209,24 +204,34 @@ const DineInPage: React.FC = () => {
               <div className="flex items-center justify-center py-16 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading menu…</div>
             ) : (
               <div className="space-y-6">
-                {vegItems.length > 0 && (
-                  <div>
-                    <h3 className="text-sm font-semibold text-foreground mb-3">Veg Items</h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <AnimatePresence mode="popLayout">
-                        {vegItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
-                      </AnimatePresence>
-                    </div>
-                  </div>
-                )}
-                {nonVegItems.length > 0 && (
-                  <div>
-                    <h3 className="text-sm font-semibold text-foreground mb-3">Non-Veg Items</h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <AnimatePresence mode="popLayout">
-                        {nonVegItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
-                      </AnimatePresence>
-                    </div>
+                {activeDiet === 'All' ? (
+                  <>
+                    {vegItems.length > 0 && (
+                      <div>
+                        <h3 className="text-sm font-semibold text-foreground mb-3">Veg Items</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <AnimatePresence mode="popLayout">
+                            {vegItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
+                          </AnimatePresence>
+                        </div>
+                      </div>
+                    )}
+                    {nonVegItems.length > 0 && (
+                      <div>
+                        <h3 className="text-sm font-semibold text-foreground mb-3">Non-Veg Items</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <AnimatePresence mode="popLayout">
+                            {nonVegItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
+                          </AnimatePresence>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <AnimatePresence mode="popLayout">
+                      {filteredItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
+                    </AnimatePresence>
                   </div>
                 )}
               </div>

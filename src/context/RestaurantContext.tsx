@@ -10,6 +10,7 @@ export interface MenuItem {
   category: string;
   diet?: 'VEG' | 'NON_VEG';
   kind?: 'FOOD' | 'TEA_SNACKS';
+  foodType?: 'VEG' | 'NON_VEG';
   image?: string;
 }
 
@@ -55,8 +56,8 @@ interface RestaurantContextType {
   menuItems: MenuItem[];
   teaSnacksItems: MenuItem[];
   menuLoading: boolean;
-  addMenuItem: (item: { name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS'; diet?: 'VEG' | 'NON_VEG' }) => Promise<void>;
-  updateMenuItem: (id: string, updates: Partial<Pick<MenuItem, 'name' | 'price' | 'category' | 'diet'>>) => Promise<void>;
+  addMenuItem: (item: { name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS'; foodType?: 'VEG' | 'NON_VEG' }) => Promise<void>;
+  updateMenuItem: (id: string, updates: Partial<Pick<MenuItem, 'name' | 'price' | 'category' | 'foodType'>>) => Promise<void>;
   deleteMenuItem: (id: string) => Promise<void>;
 
   tables: number[];
@@ -237,7 +238,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
   useEffect(() => { refreshMenu(); }, [refreshMenu]);
 
-  const addMenuItem = async (item: { name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS' }) => {
+  const addMenuItem = async (item: { name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS'; foodType?: 'VEG' | 'NON_VEG' }) => {
     const res = await fetch('/api/menu', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind: 'FOOD', ...item }),
@@ -248,7 +249,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     toast.success(`${item.name} added to menu!`);
   };
 
-  const updateMenuItem = async (id: string, updates: Partial<Pick<MenuItem, 'name' | 'price' | 'category'>>) => {
+  const updateMenuItem = async (id: string, updates: Partial<Pick<MenuItem, 'name' | 'price' | 'category' | 'foodType'>>) => {
     const res = await fetch(`/api/menu/${id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),

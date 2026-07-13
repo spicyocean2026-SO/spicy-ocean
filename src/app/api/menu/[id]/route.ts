@@ -8,7 +8,15 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function serialize(doc: any) {
-  return { id: String(doc._id), name: doc.name, price: doc.price, category: doc.category, diet: doc.diet, kind: doc.kind };
+  return {
+    id: String(doc._id),
+    name: doc.name,
+    price: doc.price,
+    category: doc.category,
+    diet: doc.diet,
+    kind: doc.kind,
+    foodType: doc.foodType || "VEG",
+  };
 }
 
 const updateSchema = z.object({
@@ -16,6 +24,7 @@ const updateSchema = z.object({
   price: z.number().min(0).optional(),
   category: z.string().trim().min(1).optional(),
   diet: z.enum(["VEG", "NON_VEG"]).optional(),
+  foodType: z.enum(["VEG", "NON_VEG"]).optional(),
 });
 
 // PATCH /api/menu/[id] — update a menu item.

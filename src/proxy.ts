@@ -4,11 +4,20 @@ import { canAccess, defaultPathForRole, Role } from "@/lib/roles";
 
 const AUTH_PAGES = ["/login", "/signup"];
 
+// Pages anyone can view without signing in (e.g. the customer-facing menu).
+const isPublicPage = (pathname: string) =>
+  pathname === "/menu" || pathname.startsWith("/menu/");
+
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const token = req.cookies.get(COOKIE_NAME)?.value;
   const session = await verifySession(token);
   const isAuthPage = AUTH_PAGES.includes(pathname);
+
+  // Public pages: always allowed, signed in or not.
+  if (isPublicPage(pathname)) {
+    return NextResponse.next();
+  }
 
   // Signed-in users shouldn't see login/signup — send them to their home page.
   if (session && isAuthPage) {

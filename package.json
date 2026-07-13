@@ -8,6 +8,7 @@
     "start": "next start -p 8080",
     "lint": "eslint .",
     "seed": "node scripts/seed.mjs",
+    "migrate:foodtype": "node scripts/migrate-foodtype.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -15,6 +15,7 @@ const SettingsPage: React.FC = () => {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState(categories[0]);
+  const [foodType, setFoodType] = useState<'VEG' | 'NON_VEG'>('VEG');
   const [showPinChange, setShowPinChange] = useState(false);
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -50,7 +51,7 @@ const SettingsPage: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !price.trim()) return;
-    addMenuItem({ name: name.trim(), price: parseFloat(price), category });
+    addMenuItem({ name: name.trim(), price: parseFloat(price), category, foodType });
     setName('');
     setPrice('');
   };
@@ -165,7 +166,15 @@ const SettingsPage: React.FC = () => {
               {categories.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
-          <div className="flex items-end">
+          <div>
+            <label className="text-sm font-medium text-foreground mb-1 block">Type</label>
+            <select value={foodType} onChange={e => setFoodType(e.target.value as 'VEG' | 'NON_VEG')}
+              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30">
+              <option value="VEG">🟢 Veg</option>
+              <option value="NON_VEG">🔴 Non-Veg</option>
+            </select>
+          </div>
+          <div className="flex items-end sm:col-span-2">
             <button type="submit" className="w-full py-2.5 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2">
               <Plus className="w-4 h-4" /> Add Item
             </button>

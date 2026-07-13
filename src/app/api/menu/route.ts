@@ -18,6 +18,7 @@ function serialize(doc: any) {
     price: doc.price,
     category: doc.category,
     kind: doc.kind,
+    foodType: doc.foodType || "VEG",
   };
 }
 
@@ -32,9 +33,12 @@ export async function GET(request: Request) {
       await MenuItem.insertMany([...DEFAULT_FOOD_ITEMS, ...DEFAULT_TEA_SNACKS_ITEMS]);
     }
 
-    const kind = new URL(request.url).searchParams.get("kind");
+    const sp = new URL(request.url).searchParams;
+    const kind = sp.get("kind");
+    const type = sp.get("type");
     const filter: Record<string, unknown> = {};
     if (kind) filter.kind = kind;
+    if (type === "VEG" || type === "NON_VEG") filter.foodType = type;
     const items = await MenuItem.find(filter as any).sort({ category: 1, name: 1 });
     return NextResponse.json(items.map(serialize));
   } catch (err) {
@@ -48,6 +52,7 @@ const createSchema = z.object({
   price: z.number().min(0, "Price must be >= 0"),
   category: z.string().trim().min(1, "Category is required"),
   kind: z.enum(["FOOD", "TEA_SNACKS"]).default("FOOD"),
+  foodType: z.enum(["VEG", "NON_VEG"]).default("VEG"),
 });
 
 // POST /api/menu — add a menu item.

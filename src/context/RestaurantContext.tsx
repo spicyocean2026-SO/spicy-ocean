@@ -8,6 +8,7 @@ export interface MenuItem {
   name: string;
   price: number;
   category: string;
+  diet?: 'VEG' | 'NON_VEG';
   kind?: 'FOOD' | 'TEA_SNACKS';
   image?: string;
 }
@@ -54,8 +55,8 @@ interface RestaurantContextType {
   menuItems: MenuItem[];
   teaSnacksItems: MenuItem[];
   menuLoading: boolean;
-  addMenuItem: (item: { name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS' }) => Promise<void>;
-  updateMenuItem: (id: string, updates: Partial<Pick<MenuItem, 'name' | 'price' | 'category'>>) => Promise<void>;
+  addMenuItem: (item: { name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS'; diet?: 'VEG' | 'NON_VEG' }) => Promise<void>;
+  updateMenuItem: (id: string, updates: Partial<Pick<MenuItem, 'name' | 'price' | 'category' | 'diet'>>) => Promise<void>;
   deleteMenuItem: (id: string) => Promise<void>;
 
   tables: number[];

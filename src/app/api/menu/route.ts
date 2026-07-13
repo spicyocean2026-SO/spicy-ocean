@@ -17,6 +17,7 @@ function serialize(doc: any) {
     name: doc.name,
     price: doc.price,
     category: doc.category,
+    diet: doc.diet,
     kind: doc.kind,
   };
 }
@@ -24,17 +25,18 @@ function serialize(doc: any) {
 // GET /api/menu?kind=FOOD|TEA_SNACKS — list items, seeding defaults on first use.
 export async function GET(request: Request) {
   try {
-    const auth = await requireRole();
-    if ("response" in auth) return auth.response;
     await connectDB();
     const count = await MenuItem.estimatedDocumentCount();
     if (count === 0) {
       await MenuItem.insertMany([...DEFAULT_FOOD_ITEMS, ...DEFAULT_TEA_SNACKS_ITEMS]);
     }
 
-    const kind = new URL(request.url).searchParams.get("kind");
+    const url = new URL(request.url);
+    const kind = url.searchParams.get("kind");
+    const diet = url.searchParams.get("diet");
     const filter: Record<string, unknown> = {};
     if (kind) filter.kind = kind;
+    if (diet) filter.diet = diet;
     const items = await MenuItem.find(filter as any).sort({ category: 1, name: 1 });
     return NextResponse.json(items.map(serialize));
   } catch (err) {
@@ -47,6 +49,7 @@ const createSchema = z.object({
   name: z.string().trim().min(1, "Name is required"),
   price: z.number().min(0, "Price must be >= 0"),
   category: z.string().trim().min(1, "Category is required"),
+  diet: z.enum(["VEG", "NON_VEG"]).default("VEG"),
   kind: z.enum(["FOOD", "TEA_SNACKS"]).default("FOOD"),
 });
 

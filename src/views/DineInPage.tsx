@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, ArrowLeft, Minus, Plus, ShoppingCart, Trash2, Send, Loader2, DoorOpen, Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -8,7 +8,9 @@ import { useRestaurant, CartLine, MenuItem, TableOrder } from '@/context/Restaur
 import TableCard from '@/components/TableCard';
 import FoodItemCard from '@/components/FoodItemCard';
 
-const categories = ['All', 'Soups', 'Starters', 'Biriyani', 'Cocktails'];
+const dietFilters = ['All', 'Veg', 'Non-Veg'] as const;
+const defaultCategories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
+const preferredCategoryOrder = ['All', 'Soups', 'Starters', 'Biriyani'];
 
 const orderReady = (o?: TableOrder) =>
   !!o && o.items.length > 0 && o.items.every((i) => i.status === 'ready' || i.status === 'completed');
@@ -24,17 +26,40 @@ const DineInPage: React.FC = () => {
   const { tables, menuItems, menuLoading, getTableOrder, placeOrder, freeTable, updateItemStatus, settings } = useRestaurant();
   const [selectedTable, setSelectedTable] = useState<number | null>(null);
   const [activeCategory, setActiveCategory] = useState('All');
+  const [activeDiet, setActiveDiet] = useState<typeof dietFilters[number]>('All');
   const [search, setSearch] = useState('');
   const [showCart, setShowCart] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
+
+  const categoryOrder = useMemo(() => {
+    const menuCategories = Array.from(new Set(menuItems.map((item) => item.category))).filter(Boolean);
+    const remaining = menuCategories.filter((cat) => !preferredCategoryOrder.includes(cat));
+    const ordered = [...preferredCategoryOrder, ...remaining];
+    return ordered.filter((cat, index) => ordered.indexOf(cat) === index);
+  }, [menuItems]);
+
+  const getDietValue = (item: MenuItem) => {
+    if (item.diet) return item.diet;
+    const name = item.name.toLowerCase();
+    const category = item.category.toLowerCase();
+    const nonVegHints = ['chicken', 'mutton', 'prawn', 'prawns', 'fish', 'egg', 'keema', 'roast', 'meat', 'lamb', 'biryani', 'curry', 'chops', 'tandoori'];
+    return nonVegHints.some((hint) => name.includes(hint) || category.includes(hint)) ? 'NON_VEG' : 'VEG';
+  };
   const [sending, setSending] = useState(false);
   const [closing, setClosing] = useState(false);
 
   const filteredItems = menuItems.filter((item) => {
+    const dietValue = getDietValue(item);
     const matchCategory = activeCategory === 'All' || item.category === activeCategory;
+    const matchDiet =
+      activeDiet === 'All' ||
+      dietValue === (activeDiet === 'Veg' ? 'VEG' : 'NON_VEG');
     const matchSearch = item.name.toLowerCase().includes(search.toLowerCase());
-    return matchCategory && matchSearch;
+    return matchCategory && matchDiet && matchSearch;
   });
+
+  const vegItems = filteredItems.filter((item) => getDietValue(item) === 'VEG');
+  const nonVegItems = filteredItems.filter((item) => getDietValue(item) === 'NON_VEG');
 
   const addToCart = (item: MenuItem) => {
     setCart((prev) => {
@@ -137,8 +162,42 @@ const DineInPage: React.FC = () => {
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
             </div>
           </div>
+          <div className="relative px-4 py-3">
+            <div className="relative inline-flex w-full overflow-hidden rounded-full bg-slate-200/80 p-1">
+              <motion.div
+                layout
+                transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+                className={`absolute inset-y-1 rounded-full ${
+                  activeDiet === 'Veg' ? 'bg-emerald-500' : activeDiet === 'Non-Veg' ? 'bg-rose-500' : 'bg-slate-950'
+                }`}
+                style={{
+                  width: `${100 / dietFilters.length}%`,
+                  left: `${(dietFilters.findIndex((diet) => diet === activeDiet) * 100) / dietFilters.length}%`,
+                }}
+              />
+
+              {dietFilters.map((diet) => (
+                <button
+                  key={diet}
+                  type="button"
+                  onClick={() => setActiveDiet(diet)}
+                  className={`relative z-10 flex-1 px-4 py-2 text-sm font-medium text-center transition-colors whitespace-nowrap ${
+                    activeDiet === diet
+                      ? 'text-white'
+                      : diet === 'Veg'
+                      ? 'text-emerald-700'
+                      : diet === 'Non-Veg'
+                      ? 'text-rose-700'
+                      : 'text-slate-700'
+                  }`}
+                >
+                  {diet}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex gap-2 px-4 py-3 overflow-x-auto no-scrollbar">
-            {categories.map((cat) => (
+            {categoryOrder.map((cat) => (
               <button key={cat} onClick={() => setActiveCategory(cat)}
                 className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${activeCategory === cat ? 'gradient-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'}`}>
                 {cat}
@@ -149,10 +208,27 @@ const DineInPage: React.FC = () => {
             {menuLoading ? (
               <div className="flex items-center justify-center py-16 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading menu…</div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <AnimatePresence mode="popLayout">
-                  {filteredItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
-                </AnimatePresence>
+              <div className="space-y-6">
+                {vegItems.length > 0 && (
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground mb-3">Veg Items</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <AnimatePresence mode="popLayout">
+                        {vegItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                )}
+                {nonVegItems.length > 0 && (
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground mb-3">Non-Veg Items</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <AnimatePresence mode="popLayout">
+                        {nonVegItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             {!menuLoading && filteredItems.length === 0 && <p className="text-center text-muted-foreground mt-10">No items found</p>}

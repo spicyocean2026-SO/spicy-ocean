@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     const expense = await createExpense(parsed.data, auth.session.sub);
     return NextResponse.json(expense, { status: 201 });
   } catch (error) {
-    console.error("POST /api/expenses failed:", error);
-    return NextResponse.json({ error: "Could not create expense." }, { status: 500 });
+    console.error("POST /api/expenses failed:", error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not create expense." }, { status: 500 });
   }
 }

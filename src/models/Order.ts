@@ -22,6 +22,12 @@ const OrderSchema = new Schema(
     tableNumber: { type: Number, default: 0 }, // 0 for non dine-in
     items: { type: [OrderItemSchema], default: [] },
     paymentStatus: { type: String, enum: ["pending", "paid"], default: "pending" },
+    paymentMethod: { type: String, enum: ["cash", "upi", "razorpay", "phonepe", "paytm", "cashfree"], default: "cash" },
+    paidAmount: { type: Number, default: 0 },
+    paidAt: { type: Date, default: null },
+    paymentId: { type: String, default: "" },
+    receiptNumber: { type: String, default: "" },
+    receiptPrinted: { type: Boolean, default: false },
     // active = visible in kitchen/counter; cleared = settled/removed from active lists.
     status: { type: String, enum: ["active", "cleared"], default: "active", index: true },
     // Server freed the table (available for new orders) but the order is still
@@ -57,6 +63,12 @@ export function serializeOrder(doc: any) {
     type: doc.type,
     tableNumber: doc.tableNumber,
     paymentStatus: doc.paymentStatus,
+    paymentMethod: doc.paymentMethod,
+    paidAmount: doc.paidAmount,
+    paidAt: doc.paidAt,
+    paymentId: doc.paymentId,
+    receiptNumber: doc.receiptNumber,
+    receiptPrinted: !!doc.receiptPrinted,
     status: doc.status,
     tableFreed: !!doc.tableFreed,
     createdAt: doc.createdAt,

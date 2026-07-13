@@ -6,6 +6,7 @@ import { Lock, ReceiptText, BarChart3, LogOut, FileText, PackageOpen, Coffee, Lo
 import { useRestaurant, TableOrder } from '@/context/RestaurantContext';
 import OrderCard from '@/components/OrderCard';
 import BillModal from '@/components/BillModal';
+import PaymentModal from '@/components/PaymentModal';
 import { Badge } from '@/components/ui/badge';
 
 // Map an API order to the TableOrder shape (same as context).
@@ -43,7 +44,9 @@ const CounterPage: React.FC = () => {
   } = useRestaurant();
   const [pin, setPin] = useState('');
   const [activeTab, setActiveTab] = useState<'orders' | 'closed' | 'summary'>('orders');
-  const [bill, setBill] = useState<{ order: TableOrder; invoice: string } | null>(null);
+  const [bill, setBill] = useState<{ order: TableOrder; invoice: string; autoPrint?: boolean; paymentMethod?: 'cash' | 'upi'; qrCodeData?: string; paymentId?: string; paidAmount?: number } | null>(null);
+  const [paymentModal, setPaymentModal] = useState<{ order: TableOrder; total: number } | null>(null);
+  const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [closed, setClosed] = useState<TableOrder[]>([]);
   const [closedLoading, setClosedLoading] = useState(false);
   const [closedPeriod, setClosedPeriod] = useState<ClosedPeriod>('today');
@@ -111,14 +114,50 @@ const CounterPage: React.FC = () => {
   const totalRevenue = orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0), 0);
   const orderTotal = (o: TableOrder) => o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
 
-  // Generate Bill = finalize: show the bill, mark paid, and close the order.
-  const generateBillAndClose = async (order: TableOrder) => {
-    setBill({ order, invoice: getNextInvoice() });
-    if (order.orderId) {
+  const openPaymentModal = (order: TableOrder) => {
+    setPaymentModal({ order, total: orderTotal(order) });
+    setPaymentProcessing(false);
+  };
+
+  const completePayment = async ({ paymentMethod, cashReceived }: { paymentMethod: 'cash' | 'upi'; cashReceived: number }) => {
+    if (!paymentModal?.order.orderId) return;
+    const order = paymentModal.order;
+    const total = orderTotal(order);
+    setPaymentProcessing(true);
+
+    try {
+      if (paymentMethod === 'cash') {
+        const res = await fetch('/api/payments/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: order.orderId, paymentMethod: 'cash', amount: total }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Payment failed');
+        const completeRes = await fetch(`/api/payments/${data.paymentId}/complete`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cashReceived }),
+        });
+        const completeData = await completeRes.json();
+        if (!completeRes.ok) throw new Error(completeData?.error || 'Could not complete cash payment');
+        await markPaid(order.orderId);
+        const invoice = getNextInvoice();
+        setBill({ order, invoice, autoPrint: true, paymentMethod: 'cash', paidAmount: cashReceived, paymentId: data.paymentId });
+        setPaymentModal(null);
+        return;
+      }
+
       await markPaid(order.orderId);
-      await clearOrder(order);
+      const invoice = getNextInvoice();
+      setBill({ order, invoice, autoPrint: true, paymentMethod: 'upi', paidAmount: cashReceived, qrCodeData: '/QR.jpeg' });
+      setPaymentModal(null);
+    } catch (error: any) {
+      console.error(error);
+    } finally {
+      setPaymentProcessing(false);
     }
   };
+
 
   const tabs: { id: typeof activeTab; label: string }[] = [
     { id: 'orders', label: 'Active Orders' },
@@ -171,7 +210,7 @@ const CounterPage: React.FC = () => {
                   </div>
                   {order.items.map(item => <OrderCard key={item.menuItem.id} item={item} />)}
                   <div className="flex gap-2 mt-3 pt-3 border-t border-border">
-                    <button onClick={() => generateBillAndClose(order)}
+                    <button onClick={() => openPaymentModal(order)}
                       className="flex items-center gap-1 px-4 py-2 rounded-lg gradient-primary text-primary-foreground text-sm font-medium">
                       <FileText className="w-4 h-4" /> Generate Bill &amp; Close
                     </button>
@@ -263,7 +302,32 @@ const CounterPage: React.FC = () => {
       )}
 
       <AnimatePresence>
-        {bill && <BillModal order={bill.order} invoiceNumber={bill.invoice} onClose={() => setBill(null)} />}
+        {paymentModal && (
+          <PaymentModal
+            order={paymentModal.order}
+            total={paymentModal.total}
+            isProcessing={paymentProcessing}
+            onComplete={completePayment}
+            onClose={() => setPaymentModal(null)}
+          />
+        )}
+        {bill && <BillModal order={bill.order} invoiceNumber={bill.invoice} onClose={() => setBill(null)} autoPrint paymentMethod={bill.paymentMethod || 'cash'} paidAmount={bill.paidAmount ?? orderTotal(bill.order)} transactionStatus="Paid" qrCodeData={bill.qrCodeData} onPrinted={async () => {
+          const receiptNumber = bill.invoice;
+          if (bill.paymentId) {
+            await fetch(`/api/payments/${bill.paymentId}/print`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ receiptNumber }),
+            });
+          }
+          await fetch(`/api/orders/${bill.order.orderId}/close`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ receiptNumber }),
+          });
+          await clearOrder(bill.order);
+          setBill(null);
+        }} />}
       </AnimatePresence>
     </div>
   );

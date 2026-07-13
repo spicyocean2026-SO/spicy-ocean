@@ -18,7 +18,12 @@ const FoodItemCard: React.FC<FoodItemCardProps> = ({ item, onAdd }) => {
       className="bg-card rounded-xl border border-border p-4 flex items-center justify-between gap-3 shadow-sm hover:shadow-md transition-shadow"
     >
       <div className="flex-1 min-w-0">
-        <h4 className="font-medium text-foreground truncate">{item.name}</h4>
+        <div className="flex items-center gap-2 mb-1">
+          <h4 className="font-medium text-foreground truncate">{item.name}</h4>
+          {item.diet && (
+            <span className={`text-[11px] font-semibold uppercase ${item.diet === 'VEG' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'} px-2 py-0.5 rounded-full`}>{item.diet === 'VEG' ? 'Veg' : 'Non-Veg'}</span>
+          )}
+        </div>
         <p className="text-sm text-muted-foreground">{item.category}</p>
         <p className="font-semibold text-primary mt-1">₹{item.price}</p>
       </div>

@@ -9,11 +9,19 @@ interface BillModalProps {
   order: TableOrder;
   invoiceNumber: string;
   onClose: () => void;
+  autoPrint?: boolean;
+  paymentMethod?: "cash" | "upi" | string;
+  paidAmount?: number;
+  transactionStatus?: string;
+  qrCodeData?: string;
+  onPrinted?: () => void;
+  receiptNumber?: string;
 }
 
-const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose }) => {
+const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose, autoPrint, paymentMethod, paidAmount, transactionStatus, qrCodeData, onPrinted, receiptNumber }) => {
   const { settings } = useRestaurant();
   const billRef = useRef<HTMLDivElement>(null);
+  const printedRef = React.useRef(false);
 
   const subtotal = order.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
   const grandTotal = subtotal;
@@ -24,7 +32,9 @@ const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose }) 
   const handlePrint = () => {
     const w = window.open('', '_blank', 'width=350,height=600');
     if (!w) return;
-    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Bill ${invoiceNumber}</title>
+    const methodLabel = paymentMethod === 'upi' ? 'UPI' : 'Cash';
+    const qrImage = paymentMethod === 'upi' ? `<img src="${qrCodeData || '/QR.jpeg'}" alt="QR Code" style="width:180px;height:180px;margin:10px auto;display:block;" />` : '';
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt ${invoiceNumber}</title>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family: 'Courier New', ui-monospace, monospace; font-size:12px; padding:10px; max-width:300px; margin:0 auto; color:#000; background:#fff; }
@@ -33,7 +43,6 @@ body { font-family: 'Courier New', ui-monospace, monospace; font-size:12px; padd
 .bold { font-weight:bold; }
 .line { border-top:1px dashed #000; margin:8px 0; }
 .logo { width:80px; height:80px; object-fit:contain; margin:0 auto 6px; display:block; }
-h1 { font-size:20px; letter-spacing:1px; margin:2px 0; }
 .tag { font-size:10px; margin-bottom:4px; }
 table { width:100%; border-collapse:collapse; font-size:12px; }
 td { padding:3px 0; vertical-align:top; }
@@ -47,12 +56,14 @@ td { padding:3px 0; vertical-align:top; }
   <h1>SPICY OCEAN</h1>
   <div class="tag">Biggest Open Kitchen on Beach Road 🌊</div>
   ${settings.gstNumber ? `<div class="tag">GST: ${settings.gstNumber}</div>` : ''}
-  <div class="inv">Invoice #${invoiceNumber}</div>
+  <div class="inv">Receipt #${invoiceNumber}</div>
 </div>
 <div class="line"></div>
 <table>
   <tr><td>Date</td><td class="right">${now.toLocaleDateString()}</td></tr>
   <tr><td>Time</td><td class="right">${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td></tr>
+  <tr><td>Table</td><td class="right">${order.tableNumber ? `Table ${order.tableNumber}` : 'Take Away'}</td></tr>
+  <tr><td>Cashier</td><td class="right">Counter</td></tr>
 </table>
 <div class="line"></div>
 <table>
@@ -61,20 +72,46 @@ td { padding:3px 0; vertical-align:top; }
 </table>
 <div class="line"></div>
 <table>
-  <tr><td>Total Items</td><td class="right">${itemCount}</td></tr>
-  <tr><td>Subtotal</td><td class="right">₹${subtotal}</td></tr>
+  <tr><td>Payment Method</td><td class="right">${methodLabel}</td></tr>
+  <tr><td>Paid Amount</td><td class="right">₹${paidAmount ?? grandTotal}</td></tr>
+  <tr><td>Status</td><td class="right">${transactionStatus ?? 'Paid'}</td></tr>
 </table>
-<table class="grand bold">
-  <tr><td>GRAND TOTAL</td><td class="right">₹${grandTotal}</td></tr>
-</table>
+${qrImage ? `<div class="line"></div><div class="center">${qrImage}</div>` : ''}
+<div class="line"></div>
 <div class="footer">
-  <div>Thank You for Dining with Spicy Ocean 🌊</div>
-  <div>Visit Again for Fresh Seafood & Tea</div>
+  <div>Payment Method: ${methodLabel}</div>
+  <div>Thank You for Visiting</div>
+  <div>Visit Again</div>
 </div>
-<script>window.onload=()=>{setTimeout(()=>window.print(),300);}</script>
+<script>
+  window.onload = () => {
+    window.print();
+  };
+  window.onafterprint = () => {
+    if (window.opener && window.opener.postMessage) {
+      window.opener.postMessage({ type: 'receipt-printed', receiptNumber: '${invoiceNumber}' }, '*');
+    }
+    window.close();
+  };
+</script>
 </body></html>`);
     w.document.close();
   };
+
+  React.useEffect(() => {
+    if (!autoPrint || printedRef.current) return;
+    printedRef.current = true;
+    handlePrint();
+  }, [autoPrint]);
+
+  React.useEffect(() => {
+    const listener = (event: MessageEvent) => {
+      if (event.data?.type !== 'receipt-printed' || event.data?.receiptNumber !== invoiceNumber) return;
+      if (onPrinted) onPrinted();
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [invoiceNumber, onPrinted]);
 
   return (
     <AnimatePresence>
@@ -135,6 +172,15 @@ td { padding:3px 0; vertical-align:top; }
               <span>GRAND TOTAL</span><span>₹{grandTotal}</span>
             </div>
 
+            <div className="mt-3 text-[11px] leading-relaxed">
+              <div className="flex justify-between"><span>Payment Method</span><span>{paymentMethod?.toUpperCase()}</span></div>
+            </div>
+            {paymentMethod === 'upi' ? (
+              <div className="mt-3 text-center">
+                <img src="/QR.jpeg" alt="UPI QR" className="mx-auto h-36 w-36 object-contain" />
+                <p className="text-[10px] text-slate-500 mt-2">Scan this QR to pay</p>
+              </div>
+            ) : null}
             <div className="text-center text-[11px] mt-3 leading-relaxed">
               <div>Thank You for Dining with Spicy Ocean 🌊</div>
               <div>Visit Again for Fresh Seafood & Tea</div>

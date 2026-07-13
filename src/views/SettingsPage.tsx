@@ -1,20 +1,21 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Settings, Plus, ArrowLeft, Volume2, VolumeX, KeyRound, Pencil, Trash2, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useRestaurant } from '@/context/RestaurantContext';
 import { useRouter } from 'next/navigation';
 
-const categories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
+const defaultCategories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
+const dietOptions = ['VEG', 'NON_VEG'] as const;
 
 const SettingsPage: React.FC = () => {
   const { isCounterAuthenticated, menuItems, addMenuItem, updateMenuItem, deleteMenuItem, settings, updateSettings, playOrderSound, changePin } = useRestaurant();
   const router = useRouter();
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
-  const [category, setCategory] = useState(categories[0]);
+  const [category, setCategory] = useState(defaultCategories[0]);
   const [showPinChange, setShowPinChange] = useState(false);
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -22,17 +23,20 @@ const SettingsPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editPrice, setEditPrice] = useState('');
+  const [editDiet, setEditDiet] = useState<typeof dietOptions[number]>('VEG');
+  const [diet, setDiet] = useState<typeof dietOptions[number]>('VEG');
 
   const startEdit = (item: typeof menuItems[number]) => {
     setEditingId(item.id);
     setEditName(item.name);
     setEditPrice(String(item.price));
+    setEditDiet(item.diet ?? 'VEG');
   };
   const cancelEdit = () => { setEditingId(null); setEditName(''); setEditPrice(''); };
   const saveEdit = (id: string) => {
     const p = parseFloat(editPrice);
     if (!editName.trim() || isNaN(p) || p < 0) { toast.error('Enter a valid name and price'); return; }
-    updateMenuItem(id, { name: editName.trim(), price: p });
+    updateMenuItem(id, { name: editName.trim(), price: p, diet: editDiet });
     cancelEdit();
   };
 
@@ -50,10 +54,22 @@ const SettingsPage: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !price.trim()) return;
-    addMenuItem({ name: name.trim(), price: parseFloat(price), category });
+    addMenuItem({ name: name.trim(), price: parseFloat(price), category, diet });
     setName('');
     setPrice('');
+    setDiet('VEG');
   };
+
+  const categoryOptions = useMemo(() => {
+    const menuCategories = Array.from(new Set(menuItems.map((item) => item.category))).filter(Boolean);
+    return menuCategories.length > 0 ? menuCategories.sort((a, b) => a.localeCompare(b)) : defaultCategories;
+  }, [menuItems]);
+
+  useEffect(() => {
+    if (!categoryOptions.includes(category)) {
+      setCategory(categoryOptions[0]);
+    }
+  }, [categoryOptions, category]);
 
   const handlePinChange = () => {
     if (newPin !== confirmPin) {
@@ -162,7 +178,15 @@ const SettingsPage: React.FC = () => {
             <label className="text-sm font-medium text-foreground mb-1 block">Category</label>
             <select value={category} onChange={e => setCategory(e.target.value)}
               className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30">
-              {categories.map(c => <option key={c} value={c}>{c}</option>)}
+              {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-sm font-medium text-foreground mb-1 block">Diet</label>
+            <select value={diet} onChange={e => setDiet(e.target.value as typeof dietOptions[number])}
+              className="w-full px-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30">
+              <option value="VEG">Veg</option>
+              <option value="NON_VEG">Non-Veg</option>
             </select>
           </div>
           <div className="flex items-end">
@@ -184,11 +208,16 @@ const SettingsPage: React.FC = () => {
             <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3">
               {editingId === item.id ? (
                 <>
-                  <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input value={editName} onChange={e => setEditName(e.target.value)}
                       className="px-3 py-2 rounded-lg bg-muted text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
                     <input type="number" value={editPrice} onChange={e => setEditPrice(e.target.value)}
                       className="px-3 py-2 rounded-lg bg-muted text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                    <select value={editDiet} onChange={e => setEditDiet(e.target.value as typeof dietOptions[number])}
+                      className="px-3 py-2 rounded-lg bg-muted text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30">
+                      <option value="VEG">Veg</option>
+                      <option value="NON_VEG">Non-Veg</option>
+                    </select>
                   </div>
                   <div className="flex items-center gap-1">
                     <button onClick={() => saveEdit(item.id)} className="p-2 rounded-lg bg-primary/10 text-primary hover:bg-primary/20"><Check className="w-4 h-4" /></button>
@@ -199,7 +228,7 @@ const SettingsPage: React.FC = () => {
                 <>
                   <div className="min-w-0">
                     <p className="font-medium text-foreground text-sm truncate">{item.name}</p>
-                    <p className="text-xs text-muted-foreground">{item.category}</p>
+                    <p className="text-xs text-muted-foreground">{item.category} · {item.diet === 'NON_VEG' ? 'Non-Veg' : 'Veg'}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <p className="font-semibold text-primary text-sm">₹{item.price}</p>

@@ -167,6 +167,17 @@ export async function fetchExpenseById(id: string) {
 
 export async function createExpense(data: ExpenseCreateInput, userId?: string) {
   await connectDB();
+  // Validate date and ids early for clearer errors
+  if (!(data.date instanceof Date) || Number.isNaN(data.date.getTime())) {
+    throw new Error("Invalid date provided for expense");
+  }
+  if (!mongoose.Types.ObjectId.isValid(data.category)) {
+    throw new Error("Invalid category id");
+  }
+  if (!mongoose.Types.ObjectId.isValid(data.supplier)) {
+    throw new Error("Invalid supplier id");
+  }
+
   const expense = await Expense.create({
     ...data,
     category: new mongoose.Types.ObjectId(data.category),
@@ -175,7 +186,11 @@ export async function createExpense(data: ExpenseCreateInput, userId?: string) {
     updatedBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
     deletedAt: null,
   });
-  await syncBudgetForMonth(data.date.getUTCFullYear(), data.date.getUTCMonth() + 1);
+  try {
+    await syncBudgetForMonth(data.date.getUTCFullYear(), data.date.getUTCMonth() + 1);
+  } catch (err) {
+    console.error("syncBudgetForMonth failed:", err instanceof Error ? err.message : err);
+  }
   return fetchExpenseById(String(expense._id));
 }
 

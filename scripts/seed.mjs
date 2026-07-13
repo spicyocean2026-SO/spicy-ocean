@@ -106,6 +106,24 @@ async function main() {
   );
   console.log("✓ Sample profile seeded:", `${SAMPLE_PROFILE.firstName} ${SAMPLE_PROFILE.lastName}`);
 
+  const StoreSettingsSchema = new mongoose.Schema(
+    {
+      key: { type: String, required: true, unique: true, default: "primary" },
+      merchantUpiId: { type: String, default: "Q034232909@ybl" },
+      merchantName: { type: String, default: "Spicy Ocean" },
+      currency: { type: String, default: "INR" },
+      paymentProvider: { type: String, default: "upi" },
+    },
+    { timestamps: true }
+  );
+  const StoreSettings = mongoose.models.StoreSettings || mongoose.model("StoreSettings", StoreSettingsSchema);
+  await StoreSettings.findOneAndUpdate(
+    { key: "primary" },
+    { $set: { merchantUpiId: "Q034232909@ybl", merchantName: "Spicy Ocean", currency: "INR", paymentProvider: "upi" } },
+    { upsert: true, new: true }
+  );
+  console.log("✓ Store settings seeded with dynamic UPI ID");
+
   // Seed some categories and suppliers
   const categories = [
     { name: "Vegetables", icon: "", color: "green" },

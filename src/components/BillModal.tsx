@@ -23,8 +23,10 @@ const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose, au
   const billRef = useRef<HTMLDivElement>(null);
   const printedRef = React.useRef(false);
 
-  const subtotal = order.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
-  const grandTotal = subtotal;
+  const computedSubtotal = order.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
+  const subtotal = order.billGenerated && order.subtotal ? order.subtotal : computedSubtotal;
+  const discountAmount = order.discountAmount || 0;
+  const grandTotal = order.billGenerated && order.grandTotal ? order.grandTotal : subtotal - discountAmount;
   const itemCount = order.items.reduce((s, i) => s + i.quantity, 0);
   const now = new Date();
   const logoUrl = new URL('/logo.png', window.location.origin).href;
@@ -167,6 +169,9 @@ ${qrImage ? `<div class="line"></div><div class="center">${qrImage}</div>` : ''}
 
             <div className="flex justify-between"><span>Total Items</span><span>{itemCount}</span></div>
             <div className="flex justify-between"><span>Subtotal</span><span>₹{subtotal}</span></div>
+            {discountAmount > 0 && (
+              <div className="flex justify-between"><span>Discount{order.discountType === 'percentage' ? ` (${order.discountValue}%)` : ''}</span><span>-₹{discountAmount}</span></div>
+            )}
 
             <div className="border-y border-dashed border-black mt-2 py-1.5 flex justify-between font-bold text-[15px]">
               <span>GRAND TOTAL</span><span>₹{grandTotal}</span>

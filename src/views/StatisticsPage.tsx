@@ -2,10 +2,10 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2 } from 'lucide-react';
+import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon } from 'lucide-react';
 import { useRestaurant } from '@/context/RestaurantContext';
 import { useRouter } from 'next/navigation';
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, Legend, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 type FilterPeriod = 'today' | 'week' | 'month';
 
@@ -17,6 +17,27 @@ interface Stats {
   itemsSold: ItemSold[];
   points: { t: string; revenue: number }[];
 }
+
+interface PaymentStats {
+  totalRevenue: number;
+  cashRevenue: number;
+  upiRevenue: number;
+  cashOrders: number;
+  upiOrders: number;
+  totalOrders: number;
+  averageBill: number;
+  discountGiven: number;
+  totalDiscountOrders: number;
+  pendingPayments: number;
+  cancelledOrders: number;
+  refunds: number;
+  points: { t: string; revenue: number; method: string }[];
+}
+
+// Categorical hues for Cash vs UPI — validated (CVD ΔE 130, light surface).
+// The orange sits below 3:1 contrast, so the pie always shows % labels + legend.
+const CASH_COLOR = '#ea7317';
+const UPI_COLOR = '#2563eb';
 
 const periodLabel: Record<FilterPeriod, string> = { today: 'Today', week: 'This Week', month: 'This Month' };
 
@@ -35,21 +56,27 @@ const StatisticsPage: React.FC = () => {
   const router = useRouter();
   const [period, setPeriod] = useState<FilterPeriod>('today');
   const [stats, setStats] = useState<Stats | null>(null);
+  const [payments, setPayments] = useState<PaymentStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const tax = settings.taxPercent;
-  const withTax = (n: number) => n * (1 + tax / 100);
+  // No tax is applied — revenue figures are the stored grand totals.
+  const withTax = (n: number) => n;
 
   const load = useCallback(async (p: FilterPeriod) => {
     setLoading(true);
     setError(null);
     try {
       const from = startFor(p).toISOString();
-      const res = await fetch(`/api/stats?from=${encodeURIComponent(from)}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Failed to load statistics');
+      const [statsRes, payRes] = await Promise.all([
+        fetch(`/api/stats?from=${encodeURIComponent(from)}`, { cache: 'no-store' }),
+        fetch(`/api/stats/payments?from=${encodeURIComponent(from)}`, { cache: 'no-store' }),
+      ]);
+      const data = await statsRes.json();
+      if (!statsRes.ok) throw new Error(data?.error || 'Failed to load statistics');
       setStats(data);
+      const payData = await payRes.json();
+      if (payRes.ok) setPayments(payData);
     } catch (e: any) {
       setError(e.message || 'Failed to load statistics');
     } finally {
@@ -71,7 +98,7 @@ const StatisticsPage: React.FC = () => {
     });
     return Object.values(buckets);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stats, period, tax]);
+  }, [stats, period]);
 
   const itemChartData = useMemo(() => {
     if (!stats) return [] as { name: string; count: number }[];
@@ -81,14 +108,39 @@ const StatisticsPage: React.FC = () => {
     }));
   }, [stats]);
 
+  // Payment distribution (Cash vs UPI) — identity follows the entity, not rank.
+  const pieData = useMemo(() => {
+    if (!payments) return [] as { name: string; value: number; color: string }[];
+    return [
+      { name: 'Cash', value: payments.cashRevenue, color: CASH_COLOR },
+      { name: 'UPI', value: payments.upiRevenue, color: UPI_COLOR },
+    ].filter((d) => d.value > 0);
+  }, [payments]);
+
+  // Sales bucketed by local hour-of-day.
+  const hourly = useMemo(() => {
+    if (!payments) return [] as { label: string; revenue: number }[];
+    const buckets = new Map<number, number>();
+    payments.points.forEach((pt) => {
+      const h = new Date(pt.t).getHours();
+      buckets.set(h, (buckets.get(h) || 0) + pt.revenue);
+    });
+    return Array.from(buckets.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([h, revenue]) => ({ label: `${String(h).padStart(2, '0')}:00`, revenue }));
+  }, [payments]);
+
+  const payTotal = (payments?.cashRevenue || 0) + (payments?.upiRevenue || 0);
+  const pct = (v: number) => (payTotal > 0 ? Math.round((v / payTotal) * 100) : 0);
+
   const handleExport = () => {
     if (!stats) return;
     const lines: string[] = [];
     lines.push(csvCell(`Spicy Ocean — Statistics (${periodLabel[period]})`));
     lines.push([csvCell('Total Orders'), csvCell(stats.totalOrders)].join(','));
-    lines.push([csvCell('Total Revenue (incl tax)'), csvCell(withTax(stats.revenue).toFixed(2))].join(','));
+    lines.push([csvCell('Total Revenue'), csvCell(withTax(stats.revenue).toFixed(2))].join(','));
     lines.push('');
-    lines.push(['Item', 'Quantity', 'Revenue (incl tax)'].map(csvCell).join(','));
+    lines.push(['Item', 'Quantity', 'Revenue'].map(csvCell).join(','));
     stats.itemsSold.forEach((i) =>
       lines.push([csvCell(i.name), csvCell(i.quantity), csvCell(withTax(i.revenue).toFixed(2))].join(','))
     );
@@ -208,6 +260,80 @@ const StatisticsPage: React.FC = () => {
               )}
             </motion.div>
           </div>
+
+          {/* Payment Analytics */}
+          {payments && (
+            <div className="mt-6">
+              <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
+                <Wallet className="w-5 h-5 text-primary" /> Payment Analytics
+              </h3>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                {[
+                  { label: 'Total Sales', value: `₹${payments.totalRevenue.toFixed(0)}`, icon: Wallet, tone: 'text-primary' },
+                  { label: 'Cash', value: `₹${payments.cashRevenue.toFixed(0)}`, icon: Banknote, tone: 'text-foreground', sub: `${pct(payments.cashRevenue)}%` },
+                  { label: 'UPI', value: `₹${payments.upiRevenue.toFixed(0)}`, icon: Smartphone, tone: 'text-foreground', sub: `${pct(payments.upiRevenue)}%` },
+                  { label: 'Average Bill', value: `₹${payments.averageBill.toFixed(0)}`, icon: DollarSign, tone: 'text-foreground' },
+                  { label: 'Cash Orders', value: String(payments.cashOrders), icon: Banknote, tone: 'text-foreground' },
+                  { label: 'UPI Orders', value: String(payments.upiOrders), icon: Smartphone, tone: 'text-foreground' },
+                  { label: 'Discount Given', value: `₹${payments.discountGiven.toFixed(0)}`, icon: Percent, tone: 'text-foreground', sub: `${payments.totalDiscountOrders} orders` },
+                  { label: 'Pending Payments', value: String(payments.pendingPayments), icon: AlertCircle, tone: payments.pendingPayments > 0 ? 'text-warning' : 'text-foreground' },
+                ].map((t, i) => (
+                  <motion.div key={t.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}
+                    className="bg-card rounded-xl border border-border p-4 shadow-sm">
+                    <div className="flex items-center gap-2 mb-1.5 text-muted-foreground">
+                      <t.icon className="w-4 h-4" />
+                      <span className="text-xs">{t.label}</span>
+                    </div>
+                    <p className={`text-2xl font-bold ${t.tone}`}>{t.value}</p>
+                    {t.sub && <p className="text-xs text-muted-foreground mt-0.5">{t.sub}</p>}
+                  </motion.div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Payment Distribution */}
+                <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
+                  <h4 className="font-semibold text-foreground mb-4 flex items-center gap-2"><PieIcon className="w-5 h-5 text-primary" /> Payment Distribution</h4>
+                  {pieData.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={250}>
+                      <PieChart>
+                        <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90}
+                          label={({ name, percent }) => `${name} ${Math.round((percent ?? 0) * 100)}%`}
+                          labelLine={false}>
+                          {pieData.map((d) => <Cell key={d.name} fill={d.color} stroke="hsl(var(--card))" strokeWidth={2} />)}
+                        </Pie>
+                        <Tooltip formatter={(v: number) => `₹${Number(v).toFixed(0)}`}
+                          contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8 }} />
+                        <Legend />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <p className="text-center text-muted-foreground py-16">No payments for this period</p>
+                  )}
+                </div>
+
+                {/* Hourly Sales */}
+                <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
+                  <h4 className="font-semibold text-foreground mb-4 flex items-center gap-2"><Clock className="w-5 h-5 text-secondary" /> Hourly Sales</h4>
+                  {hourly.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={250}>
+                      <BarChart data={hourly}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                        <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
+                        <YAxis tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} />
+                        <Tooltip formatter={(v: number) => `₹${Number(v).toFixed(0)}`}
+                          contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8 }} />
+                        <Bar dataKey="revenue" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <p className="text-center text-muted-foreground py-16">No sales for this period</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Most selling table */}
           {hasData && (

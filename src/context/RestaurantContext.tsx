@@ -29,6 +29,21 @@ export interface TableOrder {
   createdAt: string | Date;
   type: 'DINE_IN' | 'TAKE_AWAY' | 'TEA_SNACKS';
   tableFreed?: boolean;
+  // Billing / payment (populated once the cashier generates the bill).
+  subtotal?: number;
+  discountType?: 'amount' | 'percentage';
+  discountValue?: number;
+  discountAmount?: number;
+  grandTotal?: number;
+  notes?: string;
+  billGenerated?: boolean;
+  paymentMethod?: string;
+  paidAmount?: number;
+  cashReceived?: number;
+  changeAmount?: number;
+  transactionId?: string;
+  receiptNumber?: string;
+  receiptPrinted?: boolean;
 }
 
 export interface OrderHistoryEntry {
@@ -112,6 +127,20 @@ function mapOrder(o: any): TableOrder {
     createdAt: o.createdAt,
     type: o.type,
     tableFreed: !!o.tableFreed,
+    subtotal: o.subtotal,
+    discountType: o.discountType,
+    discountValue: o.discountValue,
+    discountAmount: o.discountAmount,
+    grandTotal: o.grandTotal,
+    notes: o.notes,
+    billGenerated: o.billGenerated,
+    paymentMethod: o.paymentMethod,
+    paidAmount: o.paidAmount,
+    cashReceived: o.cashReceived,
+    changeAmount: o.changeAmount,
+    transactionId: o.transactionId,
+    receiptNumber: o.receiptNumber,
+    receiptPrinted: o.receiptPrinted,
     items: (o.items ?? []).map((i: any) => ({
       menuItem: i.menuItem,
       quantity: i.quantity,

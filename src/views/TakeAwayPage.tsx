@@ -6,8 +6,9 @@ import { Search, ArrowLeft, Minus, Plus, ShoppingCart, Trash2, PackageOpen, Send
 import { useRestaurant, CartLine, MenuItem } from '@/context/RestaurantContext';
 import FoodItemCard from '@/components/FoodItemCard';
 import OrderCard from '@/components/OrderCard';
+import { DEFAULT_CATEGORIES, withSpecialCategory } from '@/lib/categories';
 
-const defaultTakeawayCategories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
+const defaultTakeawayCategories = DEFAULT_CATEGORIES;
 
 const TakeAwayPage: React.FC = () => {
   const { menuItems, menuLoading, activeOrders, placeOrder, settings } = useRestaurant();
@@ -96,7 +97,7 @@ const TakeAwayPage: React.FC = () => {
               </div>
             </div>
             <div className="flex gap-2 px-4 py-3 overflow-x-auto no-scrollbar">
-              {['All', ...Array.from(new Set(menuItems.map((item) => item.category)))]
+              {['All', ...withSpecialCategory(menuItems.map((item) => item.category))]
                 .filter((cat) => cat)
                 .map((cat) => (
                   <button key={cat} onClick={() => setActiveCategory(cat)}

@@ -8,6 +8,7 @@ import { useRestaurant, CartLine, MenuItem, TableOrder } from '@/context/Restaur
 import TableCard from '@/components/TableCard';
 import FoodItemCard from '@/components/FoodItemCard';
 import { getFoodType } from '@/lib/foodType';
+import { SPECIAL_CATEGORY } from '@/lib/categories';
 
 const dietFilters = ['All', 'Veg', 'Non-Veg'] as const;
 const defaultCategories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
@@ -36,6 +37,7 @@ const DineInPage: React.FC = () => {
     const menuCategories = Array.from(new Set(menuItems.map((item) => item.category))).filter(Boolean);
     const remaining = menuCategories.filter((cat) => !preferredCategoryOrder.includes(cat));
     const ordered = [...preferredCategoryOrder, ...remaining];
+    if (!ordered.includes(SPECIAL_CATEGORY)) ordered.push(SPECIAL_CATEGORY);
     return ordered.filter((cat, index) => ordered.indexOf(cat) === index);
   }, [menuItems]);
 

@@ -2,13 +2,16 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Settings, Plus, ArrowLeft, Volume2, VolumeX, KeyRound, Pencil, Trash2, Check, X } from 'lucide-react';
+import { Settings, Plus, ArrowLeft, Volume2, VolumeX, KeyRound, Pencil, Trash2, Check, X, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useRestaurant } from '@/context/RestaurantContext';
+import { getFoodType } from '@/lib/foodType';
+import { DEFAULT_CATEGORIES, withSpecialCategory } from '@/lib/categories';
 import { useRouter } from 'next/navigation';
 
-const defaultCategories = ['Soups', 'Starters', 'Biriyani', 'Cocktails'];
+const defaultCategories = DEFAULT_CATEGORIES;
 const foodTypeOptions = ['VEG', 'NON_VEG'] as const;
+const dietFilters = ['All', 'Veg', 'Non-Veg'] as const;
 
 const SettingsPage: React.FC = () => {
   const { isCounterAuthenticated, menuItems, addMenuItem, updateMenuItem, deleteMenuItem, settings, updateSettings, playOrderSound, changePin } = useRestaurant();
@@ -25,6 +28,10 @@ const SettingsPage: React.FC = () => {
   const [editPrice, setEditPrice] = useState('');
   const [editFoodType, setEditFoodType] = useState<typeof foodTypeOptions[number]>('VEG');
   const [foodType, setFoodType] = useState<typeof foodTypeOptions[number]>('VEG');
+  // Filters for the Current Menu list (mirrors the ordering menu).
+  const [menuSearch, setMenuSearch] = useState('');
+  const [menuCategory, setMenuCategory] = useState('All');
+  const [menuDiet, setMenuDiet] = useState<typeof dietFilters[number]>('All');
 
   const startEdit = (item: typeof menuItems[number]) => {
     setEditingId(item.id);
@@ -62,8 +69,19 @@ const SettingsPage: React.FC = () => {
 
   const categoryOptions = useMemo(() => {
     const menuCategories = Array.from(new Set(menuItems.map((item) => item.category))).filter(Boolean);
-    return menuCategories.length > 0 ? menuCategories.sort((a, b) => a.localeCompare(b)) : defaultCategories;
+    const base = menuCategories.length > 0 ? menuCategories : defaultCategories;
+    return withSpecialCategory(base).sort((a, b) => a.localeCompare(b));
   }, [menuItems]);
+
+  const filteredMenu = useMemo(() => {
+    return menuItems.filter((item) => {
+      const diet = getFoodType(item);
+      const matchCategory = menuCategory === 'All' || item.category === menuCategory;
+      const matchDiet = menuDiet === 'All' || diet === (menuDiet === 'Veg' ? 'VEG' : 'NON_VEG');
+      const matchSearch = item.name.toLowerCase().includes(menuSearch.toLowerCase());
+      return matchCategory && matchDiet && matchSearch;
+    });
+  }, [menuItems, menuCategory, menuDiet, menuSearch]);
 
   useEffect(() => {
     if (!categoryOptions.includes(category)) {
@@ -200,11 +218,45 @@ const SettingsPage: React.FC = () => {
       {/* Current Menu */}
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-border">
-          <h3 className="font-semibold text-foreground">Current Menu ({menuItems.length} items)</h3>
+          <h3 className="font-semibold text-foreground">
+            Current Menu ({filteredMenu.length}{filteredMenu.length !== menuItems.length ? ` of ${menuItems.length}` : ''} items)
+          </h3>
           <p className="text-xs text-muted-foreground mt-0.5">Tap the pencil icon to edit price or name</p>
         </div>
+
+        {/* Filters (same as the ordering menu) */}
+        <div className="px-4 py-3 border-b border-border space-y-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input type="text" placeholder="Search items..." value={menuSearch} onChange={e => setMenuSearch(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
+          </div>
+          <div className="relative inline-flex w-full max-w-xs overflow-hidden rounded-full bg-slate-200/80 p-1">
+            <motion.div layout transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+              className={`absolute inset-y-1 rounded-full ${menuDiet === 'Veg' ? 'bg-emerald-500' : menuDiet === 'Non-Veg' ? 'bg-rose-500' : 'bg-slate-950'}`}
+              style={{ width: `${100 / dietFilters.length}%`, left: `${(dietFilters.findIndex(d => d === menuDiet) * 100) / dietFilters.length}%` }} />
+            {dietFilters.map(d => (
+              <button key={d} type="button" onClick={() => setMenuDiet(d)}
+                className={`relative z-10 flex-1 px-3 py-1.5 text-sm font-medium text-center transition-colors whitespace-nowrap ${menuDiet === d ? 'text-white' : d === 'Veg' ? 'text-emerald-700' : d === 'Non-Veg' ? 'text-rose-700' : 'text-slate-700'}`}>
+                {d}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2 overflow-x-auto no-scrollbar">
+            {['All', ...categoryOptions].map(cat => (
+              <button key={cat} onClick={() => setMenuCategory(cat)}
+                className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${menuCategory === cat ? 'gradient-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'}`}>
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="divide-y divide-border max-h-[28rem] overflow-y-auto">
-          {menuItems.map(item => (
+          {filteredMenu.length === 0 && (
+            <p className="text-center text-muted-foreground py-10 text-sm">No items match your filters</p>
+          )}
+          {filteredMenu.map(item => (
             <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3">
               {editingId === item.id ? (
                 <>

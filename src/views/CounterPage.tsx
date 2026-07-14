@@ -6,7 +6,8 @@ import { Lock, ReceiptText, BarChart3, LogOut, FileText, PackageOpen, Coffee, Lo
 import { useRestaurant, TableOrder } from '@/context/RestaurantContext';
 import OrderCard from '@/components/OrderCard';
 import BillModal from '@/components/BillModal';
-import PaymentModal from '@/components/PaymentModal';
+import CheckoutWizard from '@/components/CheckoutWizard';
+import OrderPayment from '@/components/OrderPayment';
 import { Badge } from '@/components/ui/badge';
 
 // Map an API order to the TableOrder shape (same as context).
@@ -40,18 +41,15 @@ function closedFrom(period: ClosedPeriod): Date | null {
 const CounterPage: React.FC = () => {
   const {
     isCounterAuthenticated, authenticateCounter, logoutCounter,
-    activeOrders, markPaid, clearOrder, settings, getNextInvoice,
+    activeOrders, refreshOrders, settings, getNextInvoice,
   } = useRestaurant();
   const [pin, setPin] = useState('');
   const [activeTab, setActiveTab] = useState<'orders' | 'closed' | 'summary'>('orders');
-  const [bill, setBill] = useState<{ order: TableOrder; invoice: string; autoPrint?: boolean; paymentMethod?: 'cash' | 'upi'; qrCodeData?: string; paymentId?: string; paidAmount?: number } | null>(null);
-  const [paymentModal, setPaymentModal] = useState<{ order: TableOrder; total: number } | null>(null);
-  const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [checkout, setCheckout] = useState<{ order: TableOrder; invoice: string } | null>(null);
+  const [viewBill, setViewBill] = useState<{ order: TableOrder; invoice: string } | null>(null);
   const [closed, setClosed] = useState<TableOrder[]>([]);
   const [closedLoading, setClosedLoading] = useState(false);
   const [closedPeriod, setClosedPeriod] = useState<ClosedPeriod>('today');
-
-  const tax = settings.taxPercent;
 
   const fetchClosed = useCallback(async () => {
     setClosedLoading(true);
@@ -114,51 +112,6 @@ const CounterPage: React.FC = () => {
   const totalRevenue = orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0), 0);
   const orderTotal = (o: TableOrder) => o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
 
-  const openPaymentModal = (order: TableOrder) => {
-    setPaymentModal({ order, total: orderTotal(order) });
-    setPaymentProcessing(false);
-  };
-
-  const completePayment = async ({ paymentMethod, cashReceived }: { paymentMethod: 'cash' | 'upi'; cashReceived: number }) => {
-    if (!paymentModal?.order.orderId) return;
-    const order = paymentModal.order;
-    const total = orderTotal(order);
-    setPaymentProcessing(true);
-
-    try {
-      if (paymentMethod === 'cash') {
-        const res = await fetch('/api/payments/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId: order.orderId, paymentMethod: 'cash', amount: total }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || 'Payment failed');
-        const completeRes = await fetch(`/api/payments/${data.paymentId}/complete`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cashReceived }),
-        });
-        const completeData = await completeRes.json();
-        if (!completeRes.ok) throw new Error(completeData?.error || 'Could not complete cash payment');
-        await markPaid(order.orderId);
-        const invoice = getNextInvoice();
-        setBill({ order, invoice, autoPrint: true, paymentMethod: 'cash', paidAmount: cashReceived, paymentId: data.paymentId });
-        setPaymentModal(null);
-        return;
-      }
-
-      await markPaid(order.orderId);
-      const invoice = getNextInvoice();
-      setBill({ order, invoice, autoPrint: true, paymentMethod: 'upi', paidAmount: cashReceived, qrCodeData: '/QR.jpeg' });
-      setPaymentModal(null);
-    } catch (error: any) {
-      console.error(error);
-    } finally {
-      setPaymentProcessing(false);
-    }
-  };
-
-
   const tabs: { id: typeof activeTab; label: string }[] = [
     { id: 'orders', label: 'Active Orders' },
     { id: 'closed', label: 'Closed Orders' },
@@ -206,14 +159,17 @@ const CounterPage: React.FC = () => {
                       <Badge className="text-xs bg-muted text-muted-foreground">{getTypeLabel(order.type)}</Badge>
                       {order.tableFreed && <Badge className="text-xs bg-highlight text-highlight-foreground">Awaiting payment</Badge>}
                     </div>
-                    <span className="font-bold text-primary">₹{(total * (1 + tax / 100)).toFixed(0)}</span>
+                    <span className="font-bold text-primary">₹{total.toFixed(0)}</span>
                   </div>
                   {order.items.map(item => <OrderCard key={item.menuItem.id} item={item} />)}
-                  <div className="flex gap-2 mt-3 pt-3 border-t border-border">
-                    <button onClick={() => openPaymentModal(order)}
-                      className="flex items-center gap-1 px-4 py-2 rounded-lg gradient-primary text-primary-foreground text-sm font-medium">
-                      <FileText className="w-4 h-4" /> Generate Bill &amp; Close
+                  <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-border">
+                    <button onClick={() => setCheckout({ order, invoice: order.receiptNumber || getNextInvoice() })}
+                      className="flex flex-shrink-0 items-center gap-1 px-4 py-2 rounded-lg gradient-primary text-primary-foreground text-sm font-medium">
+                      <FileText className="w-4 h-4" /> {order.receiptPrinted ? 'Reprint Bill' : order.billGenerated ? 'Print & Pay' : 'Generate Bill & Pay'}
                     </button>
+                    {order.receiptPrinted && order.paymentStatus === 'pending' && (
+                      <OrderPayment order={order} onDone={refreshOrders} />
+                    )}
                   </div>
                 </motion.div>
               );
@@ -253,8 +209,8 @@ const CounterPage: React.FC = () => {
                     </p>
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
-                    <span className="font-bold text-primary">₹{(total * (1 + tax / 100)).toFixed(0)}</span>
-                    <button onClick={() => setBill({ order, invoice: order.orderNo || '' })}
+                    <span className="font-bold text-primary">₹{(order.grandTotal || total).toFixed(0)}</span>
+                    <button onClick={() => setViewBill({ order, invoice: order.receiptNumber || order.orderNo || '' })}
                       className="px-3 py-2 rounded-lg bg-muted text-foreground text-xs font-medium hover:bg-muted/70 transition-colors">
                       View Bill
                     </button>
@@ -274,8 +230,8 @@ const CounterPage: React.FC = () => {
               <p className="text-3xl font-bold text-foreground mt-1">{orders.length}</p>
             </div>
             <div className="bg-card rounded-xl border border-border p-6 shadow-sm">
-              <p className="text-sm text-muted-foreground">Active Total (with tax)</p>
-              <p className="text-3xl font-bold text-primary mt-1">₹{(totalRevenue * (1 + tax / 100)).toFixed(0)}</p>
+              <p className="text-sm text-muted-foreground">Active Total</p>
+              <p className="text-3xl font-bold text-primary mt-1">₹{totalRevenue.toFixed(0)}</p>
             </div>
             <div className="bg-card rounded-xl border border-border p-6 shadow-sm">
               <p className="text-sm text-muted-foreground">Tea &amp; Snacks (active)</p>
@@ -293,7 +249,7 @@ const CounterPage: React.FC = () => {
                 <span className="text-sm text-foreground">{labelFor(order)}</span>
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-muted-foreground">{order.items.length} items</span>
-                  <span className="font-semibold text-foreground">₹{(orderTotal(order) * (1 + tax / 100)).toFixed(0)}</span>
+                  <span className="font-semibold text-foreground">₹{orderTotal(order).toFixed(0)}</span>
                 </div>
               </div>
             ))}
@@ -302,32 +258,28 @@ const CounterPage: React.FC = () => {
       )}
 
       <AnimatePresence>
-        {paymentModal && (
-          <PaymentModal
-            order={paymentModal.order}
-            total={paymentModal.total}
-            isProcessing={paymentProcessing}
-            onComplete={completePayment}
-            onClose={() => setPaymentModal(null)}
+        {checkout && (
+          <CheckoutWizard
+            order={checkout.order}
+            invoiceNumber={checkout.invoice}
+            gstNumber={settings.gstNumber}
+            onClose={() => setCheckout(null)}
+            onPrinted={async () => {
+              setCheckout(null);
+              await refreshOrders();
+            }}
           />
         )}
-        {bill && <BillModal order={bill.order} invoiceNumber={bill.invoice} onClose={() => setBill(null)} autoPrint paymentMethod={bill.paymentMethod || 'cash'} paidAmount={bill.paidAmount ?? orderTotal(bill.order)} transactionStatus="Paid" qrCodeData={bill.qrCodeData} onPrinted={async () => {
-          const receiptNumber = bill.invoice;
-          if (bill.paymentId) {
-            await fetch(`/api/payments/${bill.paymentId}/print`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ receiptNumber }),
-            });
-          }
-          await fetch(`/api/orders/${bill.order.orderId}/close`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ receiptNumber }),
-          });
-          await clearOrder(bill.order);
-          setBill(null);
-        }} />}
+        {viewBill && (
+          <BillModal
+            order={viewBill.order}
+            invoiceNumber={viewBill.invoice}
+            paymentMethod={viewBill.order.paymentMethod || 'cash'}
+            paidAmount={viewBill.order.paidAmount ?? viewBill.order.grandTotal ?? orderTotal(viewBill.order)}
+            transactionStatus={viewBill.order.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
+            onClose={() => setViewBill(null)}
+          />
+        )}
       </AnimatePresence>
     </div>
   );

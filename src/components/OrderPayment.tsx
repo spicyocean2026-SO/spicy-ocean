@@ -73,7 +73,7 @@ const OrderPayment: React.FC<{ order: TableOrder; onDone: () => void }> = ({ ord
         </>
       ) : (
         <>
-          <img src="/QR.jpeg" alt="UPI QR" className="h-16 w-16 rounded-md border border-border bg-white object-contain p-0.5" />
+          {/* <img src="/QR.jpeg" alt="UPI QR" className="h-16 w-16 rounded-md border border-border bg-white object-contain p-0.5" /> */}
           <input value={transactionId} onChange={(e) => setTransactionId(e.target.value)}
             placeholder="Txn ID (optional)"
             className="w-40 px-3 py-2 rounded-lg bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />

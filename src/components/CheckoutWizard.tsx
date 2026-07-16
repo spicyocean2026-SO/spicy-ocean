@@ -64,8 +64,10 @@ const CheckoutWizard: React.FC<CheckoutWizardProps> = ({
   );
 
   const grandTotal = totals.grandTotal;
-  const now = new Date();
-
+ const now = new Date();
+const formattedDate = `${String(now.getDate()).padStart(2, "0")}-${String(
+  now.getMonth() + 1
+).padStart(2, "0")}-${now.getFullYear()}`;
   // ---- Step 1: remove a line from the order (persisted server-side) ----
   const handleRemove = async (menuItemId: string) => {
     if (!order.orderId) return;
@@ -151,16 +153,18 @@ td { padding:3px 0; vertical-align:top; }
 <div class="center">
   <img src="${logoUrl}" class="logo" alt="logo" />
   <h2>SPICY OCEAN</h2>
-  <div class="tag">Biggest Open Kitchen on Beach Road 🌊</div>
+  <div class="tag">Address:Ramapuram Beach Road, Near CEC collage</div>
+  <p class="tag">Chirala - 523155, Andhra Pradesh</p>
   ${gstNumber ? `<div class="tag">GST: ${gstNumber}</div>` : ""}
-  <div class="inv">Invoice #${invoiceNumber}</div>
+  
 </div>
 <div class="line"></div>
 <table>
-  <tr><td>Date</td><td class="right">${now.toLocaleDateString()}</td></tr>
+  <tr><td>Date</td><td class="right">${formattedDate}</td></tr>
   <tr><td>Time</td><td class="right">${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td></tr>
   <tr><td>Table</td><td class="right">${labelFor(order)}</td></tr>
   <tr><td>Cashier</td><td class="right">${cashierName}</td></tr>
+  <tr><td>Invoice</td><td class="right"> #${invoiceNumber}</td></tr>
 </table>
 <div class="line"></div>
 <table>
@@ -173,8 +177,23 @@ td { padding:3px 0; vertical-align:top; }
   ${discountRow}
 </table>
 <div class="grand"><table><tr><td>GRAND TOTAL</td><td class="right">₹${grandTotal}</td></tr></table></div>
-<table><tr><td>Payment Status</td><td class="right">PENDING</td></tr></table>
 <div class="footer">
+<div style="text-align:center;margin-top:15px;">
+    <p style="font-weight:bold;font-size:12px;">
+        Scan & Pay
+    </p>
+
+    <img
+        src="/QR.jpeg"
+        width="130"
+        height="130"
+        alt="UPI QR"
+    />
+
+    <div style="margin-top:5px;font-size:11px;">
+        UPI Payments Accepted
+    </div>
+</div>
   <div>Thank You for Dining with Spicy Ocean 🌊</div>
   <div>Visit Again</div>
 </div>
@@ -349,15 +368,16 @@ td { padding:3px 0; vertical-align:top; }
                       <div className="text-center">
                         <img src="/logo.png" alt="Spicy Ocean" className="mx-auto mb-1 h-16 w-16 object-contain" />
                         <h2 className="text-lg font-bold tracking-wider">SPICY OCEAN</h2>
-                        <p className="text-[10px]">Biggest Open Kitchen on Beach Road 🌊</p>
+                        <p className="text-[10px]">Address: Ramapuram Beach Road, Near CEC collage</p>
+                        <p>Chirala - 523155, Andhra Pradesh</p>
                         {gstNumber ? <p className="text-[10px]">GST: {gstNumber}</p> : null}
-                        <div className="mt-2 inline-block border border-black px-2 py-0.5 text-[11px] font-bold">Invoice #{invoiceNumber}</div>
-                      </div>
+                       </div>
                       <div className="my-2 border-t border-dashed border-black" />
-                      <div className="flex justify-between"><span>Date</span><span>{now.toLocaleDateString()}</span></div>
+                      <div className="flex justify-between"><span>Date</span><span>{formattedDate}</span></div>
                       <div className="flex justify-between"><span>Time</span><span>{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
                       <div className="flex justify-between"><span>Table</span><span>{labelFor(order)}</span></div>
                       <div className="flex justify-between"><span>Cashier</span><span>{cashierName}</span></div>
+                      <div className="flex justify-between"><span>Invoice</span><span>#{invoiceNumber}</span></div>
                       <div className="my-2 border-t border-dashed border-black" />
                       <div className="grid grid-cols-12 gap-1 font-bold">
                         <span className="col-span-5">Item</span><span className="col-span-2 text-right">Qty</span>
@@ -379,9 +399,15 @@ td { padding:3px 0; vertical-align:top; }
                       <div className="my-2 flex justify-between border-y border-dashed border-black py-1.5 text-[15px] font-bold">
                         <span>GRAND TOTAL</span><span>₹{grandTotal}</span>
                       </div>
-                      <div className="flex justify-between"><span>Payment Status</span><span className="font-bold">PENDING</span></div>
+                      {/* <div className="flex justify-between"><span>Payment Status</span><span className="font-bold">PENDING</span></div> */}
                       <div className="mt-3 text-center text-[11px] leading-relaxed">
-                        <div>Thank You for Dining with Spicy Ocean 🌊</div>
+                        <p className="mb-1 font-bold">Scan &amp; Pay</p>
+                        <img src="/QR.jpeg" alt="UPI QR" className="mx-auto mb-1 h-32 w-32 object-contain" />
+                        <p className="mb-1">UPI Payments Accepted</p>
+                      </div>
+                      <div className="mt-3 text-center text-[11px] leading-relaxed">
+                        <p className="mb-1 font-bold">Visit Again</p>
+                         <div>Thank You for Dining with Spicy Ocean 🌊</div>
                       </div>
                     </div>
                   </div>

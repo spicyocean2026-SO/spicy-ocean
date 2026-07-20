@@ -74,11 +74,19 @@ export async function POST(request: Request) {
     }
 
     if (order) {
-      // Merge into the running order (increment existing items, add new ones).
+      // Merge into the running order as a NEW batch so the kitchen can tell the
+      // latest additions apart from earlier rounds. Re-ordered items resurface
+      // in the new batch (their quantity grows) and freshly added items join it.
+      const nextBatch = Math.max(1, ...order.items.map((i: any) => i.batch ?? 1)) + 1;
       for (const incoming of items) {
         const existing = order.items.find((i: any) => i.menuItemId === incoming.menuItemId);
-        if (existing) existing.quantity += incoming.quantity;
-        else order.items.push({ ...incoming, status: "added" } as any);
+        if (existing) {
+          existing.quantity += incoming.quantity;
+          existing.batch = nextBatch;
+          existing.status = "added";
+        } else {
+          order.items.push({ ...incoming, status: "added", batch: nextBatch } as any);
+        }
       }
       await order.save();
     } else {
@@ -86,7 +94,7 @@ export async function POST(request: Request) {
         orderNo: makeOrderNo(type),
         type,
         tableNumber,
-        items: items.map((i) => ({ ...i, status: "added" })),
+        items: items.map((i) => ({ ...i, status: "added", batch: 1 })),
       });
     }
 

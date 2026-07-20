@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Printer, ChefHat, PackageOpen, Coffee, CheckCheck, LayoutGrid, ListChecks } from 'lucide-react';
+import { toast } from 'sonner';
 import { useRestaurant, TableOrder } from '@/context/RestaurantContext';
 import OrderCard from '@/components/OrderCard';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +15,7 @@ const labelFor = (o: TableOrder) =>
   o.type === 'DINE_IN' ? `Table ${o.tableNumber}` : (o.orderNo || o.orderId || '');
 
 const KitchenPage: React.FC = () => {
-  const { activeOrders, updateItemStatus } = useRestaurant();
+  const { activeOrders, updateItemStatus, markItemsPrinted } = useRestaurant();
   const [view, setView] = useState<'tables' | 'items'>('tables');
 
   // Only orders that still have items to cook.
@@ -39,9 +40,20 @@ const KitchenPage: React.FC = () => {
   })();
 
   const handlePrint = (order: TableOrder) => {
-    const printContent = order.items
+    // Only print the newly added quantity that hasn't been sent to the kitchen
+    // printer yet (KOT delta) — not items from earlier tickets.
+    const deltas = order.items
       .filter((i) => isPending(i.status))
-      .map((i) => `${i.menuItem.name} x${i.quantity} - ₹${i.menuItem.price * i.quantity}`)
+      .map((i) => ({ item: i, newQty: i.quantity - (i.printedQty ?? 0) }))
+      .filter((d) => d.newQty > 0);
+
+    if (deltas.length === 0) {
+      toast.info('No new items to print since the last kitchen ticket.');
+      return;
+    }
+
+    const printContent = deltas
+      .map((d) => `${d.item.menuItem.name} x${d.newQty} - ₹${d.item.menuItem.price * d.newQty}`)
       .join('\n');
     const label = labelFor(order);
     const w = window.open('', '_blank');
@@ -55,6 +67,11 @@ ${'─'.repeat(30)}
 </pre>`);
       w.print();
       w.close();
+    }
+
+    // Mark the printed quantity so the next ticket only shows further additions.
+    if (order.orderId) {
+      markItemsPrinted(order.orderId, deltas.map((d) => d.item.menuItem.id));
     }
   };
 
@@ -135,10 +152,18 @@ ${'─'.repeat(30)}
         </div>
       ) : (
         // ---- Per-table cards ----
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="space-y-4">
           <AnimatePresence>
             {orders.map((order) => {
               const typeInfo = getTypeInfo(order.type);
+              const pending = order.items.filter((i) => isPending(i.status));
+              // Each ordering round is its own batch — show them as columns.
+              const batches = Array.from(new Set(pending.map((i) => i.batch ?? 1))).sort((a, b) => a - b);
+              const maxBatch = batches[batches.length - 1] ?? 1;
+              const renderItem = (item: typeof pending[number]) => (
+                <OrderCard key={item.menuItem.id} item={item} showStatusButtons
+                  onStatusChange={(itemId, status) => order.orderId && updateItemStatus(order.orderId, itemId, status)} />
+              );
               return (
                 <motion.div key={order.orderId} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }}
                   className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
@@ -154,12 +179,28 @@ ${'─'.repeat(30)}
                       </button>
                     </div>
                   </div>
-                  <div className="px-4 py-2">
-                    {order.items.filter((i) => isPending(i.status)).map((item) => (
-                      <OrderCard key={item.menuItem.id} item={item} showStatusButtons
-                        onStatusChange={(itemId, status) => order.orderId && updateItemStatus(order.orderId, itemId, status)} />
-                    ))}
-                  </div>
+                  {batches.length <= 1 ? (
+                    <div className="px-4 py-2">{pending.map(renderItem)}</div>
+                  ) : (
+                    <div className="flex gap-3 overflow-x-auto p-4">
+                      {batches.map((b) => {
+                        const itemsInBatch = pending.filter((i) => (i.batch ?? 1) === b);
+                        const isLatest = b === maxBatch;
+                        return (
+                          <div key={b}
+                            className={`flex-1 min-w-[240px] rounded-xl border p-2 ${isLatest ? 'border-primary/50 bg-primary/5' : 'border-border bg-muted/30'}`}>
+                            <div className="mb-2 flex items-center justify-between px-1">
+                              <span className={`text-xs font-bold uppercase tracking-wide ${isLatest ? 'text-primary' : 'text-muted-foreground'}`}>
+                                {isLatest ? '🔔 New Order' : b === 1 ? 'Initial Order' : `Round ${b}`}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">{itemsInBatch.length} item{itemsInBatch.length !== 1 ? 's' : ''}</span>
+                            </div>
+                            {itemsInBatch.map(renderItem)}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div className="px-4 pb-3">
                     <button onClick={() => markAllReady(order)}
                       className="w-full py-2 rounded-lg bg-success/10 text-success text-sm font-medium flex items-center justify-center gap-2 hover:bg-success/20 transition-colors">

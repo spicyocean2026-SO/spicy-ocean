@@ -38,6 +38,7 @@ export async function GET(request: Request) {
 const createSchema = z.object({
   type: z.enum(["DINE_IN", "TAKE_AWAY", "TEA_SNACKS"]),
   tableNumber: z.number().int().optional(),
+  orderId: z.string().optional(),
   items: z
     .array(
       z.object({
@@ -64,11 +65,14 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    const { type, tableNumber = 0, items } = parsed.data;
+    const { type, tableNumber = 0, orderId, items } = parsed.data;
     await connectDB();
 
     let order = null;
-    if (type === "DINE_IN" && tableNumber > 0) {
+    if (orderId) {
+      // Explicit target — e.g. adding more items to an existing take-away order.
+      order = await Order.findOne({ _id: orderId, status: "active" });
+    } else if (type === "DINE_IN" && tableNumber > 0) {
       // Only merge into the table's current (not-yet-freed) running order.
       order = await Order.findOne({ type: "DINE_IN", tableNumber, status: "active", tableFreed: { $ne: true } });
     }

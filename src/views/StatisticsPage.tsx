@@ -2,12 +2,12 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon } from 'lucide-react';
+import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon, Calendar } from 'lucide-react';
 import { useRestaurant } from '@/context/RestaurantContext';
 import { useRouter } from 'next/navigation';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, Legend, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
-type FilterPeriod = 'today' | 'week' | 'month';
+type FilterPeriod = 'today' | 'week' | 'month' | 'custom';
 
 interface ItemSold { name: string; quantity: number; revenue: number }
 interface Stats {
@@ -39,7 +39,9 @@ interface PaymentStats {
 const CASH_COLOR = '#ea7317';
 const UPI_COLOR = '#2563eb';
 
-const periodLabel: Record<FilterPeriod, string> = { today: 'Today', week: 'This Week', month: 'This Month' };
+const periodLabel: Record<FilterPeriod, string> = { today: 'Today', week: 'This Week', month: 'This Month', custom: 'Custom Range' };
+
+const toDateInput = (d: Date) => d.toISOString().slice(0, 10);
 
 function startFor(period: FilterPeriod): Date {
   const now = new Date();
@@ -59,18 +61,26 @@ const StatisticsPage: React.FC = () => {
   const [payments, setPayments] = useState<PaymentStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [customFrom, setCustomFrom] = useState(() => toDateInput(new Date()));
+  const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
 
   // No tax is applied — revenue figures are the stored grand totals.
   const withTax = (n: number) => n;
 
-  const load = useCallback(async (p: FilterPeriod) => {
+  const load = useCallback(async (p: FilterPeriod, range?: { from: string; to: string }) => {
     setLoading(true);
     setError(null);
     try {
-      const from = startFor(p).toISOString();
+      const from = p === 'custom' && range ? new Date(range.from).toISOString() : startFor(p).toISOString();
+      const qs = new URLSearchParams({ from });
+      if (p === 'custom' && range) {
+        const to = new Date(range.to);
+        to.setHours(23, 59, 59, 999);
+        qs.set('to', to.toISOString());
+      }
       const [statsRes, payRes] = await Promise.all([
-        fetch(`/api/stats?from=${encodeURIComponent(from)}`, { cache: 'no-store' }),
-        fetch(`/api/stats/payments?from=${encodeURIComponent(from)}`, { cache: 'no-store' }),
+        fetch(`/api/stats?${qs.toString()}`, { cache: 'no-store' }),
+        fetch(`/api/stats/payments?${qs.toString()}`, { cache: 'no-store' }),
       ]);
       const data = await statsRes.json();
       if (!statsRes.ok) throw new Error(data?.error || 'Failed to load statistics');
@@ -84,7 +94,15 @@ const StatisticsPage: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => { if (isCounterAuthenticated) load(period); }, [period, isCounterAuthenticated, load]);
+  useEffect(() => { if (isCounterAuthenticated && period !== 'custom') load(period); }, [period, isCounterAuthenticated, load]);
+
+  const selectPreset = (p: 'today' | 'week' | 'month') => { setCustomFrom(''); setCustomTo(''); setPeriod(p); };
+
+  const applyCustomRange = () => {
+    if (!customFrom || !customTo) return;
+    setPeriod('custom');
+    load('custom', { from: customFrom, to: customTo });
+  };
 
   const trend = useMemo(() => {
     if (!stats) return [] as { label: string; orders: number; revenue: number }[];
@@ -133,10 +151,12 @@ const StatisticsPage: React.FC = () => {
   const payTotal = (payments?.cashRevenue || 0) + (payments?.upiRevenue || 0);
   const pct = (v: number) => (payTotal > 0 ? Math.round((v / payTotal) * 100) : 0);
 
+  const activeLabel = period === 'custom' ? `${customFrom} to ${customTo}` : periodLabel[period];
+
   const handleExport = () => {
     if (!stats) return;
     const lines: string[] = [];
-    lines.push(csvCell(`Spicy Ocean — Statistics (${periodLabel[period]})`));
+    lines.push(csvCell(`Spicy Ocean — Statistics (${activeLabel})`));
     lines.push([csvCell('Total Orders'), csvCell(stats.totalOrders)].join(','));
     lines.push([csvCell('Total Revenue'), csvCell(withTax(stats.revenue).toFixed(2))].join(','));
     lines.push('');
@@ -176,19 +196,42 @@ const StatisticsPage: React.FC = () => {
           </h2>
           <p className="text-sm text-muted-foreground mt-1">Business analytics &amp; insights</p>
         </div>
-        <div className="flex gap-2 items-center">
-          {(['today', 'week', 'month'] as FilterPeriod[]).map((p) => (
-            <button key={p} onClick={() => setPeriod(p)}
+        <div className="flex gap-2 items-center flex-wrap">
+          {(['today', 'week', 'month'] as const).map((p) => (
+            <button key={p} onClick={() => selectPreset(p)}
               className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${period === p ? 'gradient-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
               {periodLabel[p]}
             </button>
           ))}
+          <button onClick={() => setPeriod('custom')}
+            className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors ${period === 'custom' ? 'gradient-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+            <Calendar className="w-4 h-4" /> Custom Range
+          </button>
           <button onClick={handleExport} disabled={!hasData}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-card border border-border text-foreground flex items-center gap-2 hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed">
             <Download className="w-4 h-4" /> Export
           </button>
         </div>
       </div>
+
+      {period === 'custom' && (
+        <div className="flex items-end gap-3 flex-wrap mb-6 bg-card rounded-xl border border-border p-4">
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1">From</label>
+            <input type="date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)}
+              className="px-3 py-2 rounded-lg bg-muted border-0 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
+          </div>
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1">To</label>
+            <input type="date" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)}
+              className="px-3 py-2 rounded-lg bg-muted border-0 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" />
+          </div>
+          <button onClick={applyCustomRange} disabled={!customFrom || !customTo}
+            className="px-4 py-2 rounded-lg gradient-primary text-primary-foreground text-sm font-medium disabled:opacity-50">
+            Apply
+          </button>
+        </div>
+      )}
 
       {error ? (
         <div className="text-center py-16 bg-card rounded-xl border border-border">
@@ -339,7 +382,7 @@ const StatisticsPage: React.FC = () => {
           {hasData && (
             <div className="bg-card rounded-xl border border-border shadow-sm mt-4 overflow-hidden">
               <div className="px-4 py-3 border-b border-border">
-                <h3 className="font-semibold text-foreground">Most Selling — {periodLabel[period]}</h3>
+                <h3 className="font-semibold text-foreground">Most Selling — {activeLabel}</h3>
               </div>
               <div className="divide-y divide-border max-h-80 overflow-y-auto">
                 {stats!.itemsSold.map((i, idx) => (

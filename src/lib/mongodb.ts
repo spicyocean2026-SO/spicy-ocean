@@ -1,4 +1,10 @@
+import dns from "dns";
 import mongoose from "mongoose";
+
+// Node's built-in DNS resolver can fail to reach some corporate/AD DNS
+// servers for SRV lookups (ECONNREFUSED) even though the OS resolver works
+// fine. Point Node at public resolvers so mongodb+srv:// lookups succeed.
+dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
 const MONGODB_URI = process.env.MONGODB_URI;
 

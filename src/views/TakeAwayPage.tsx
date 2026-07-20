@@ -19,6 +19,7 @@ const TakeAwayPage: React.FC = () => {
   const [showCart, setShowCart] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [sending, setSending] = useState(false);
+  const [appendOrderId, setAppendOrderId] = useState<string | null>(null);
 
   const takeAwayOrders = activeOrders.filter((o) => o.type === 'TAKE_AWAY');
 
@@ -38,15 +39,19 @@ const TakeAwayPage: React.FC = () => {
   const removeFromCart = (id: string) => setCart((prev) => prev.filter((c) => c.menuItem.id !== id));
   const cartTotal = cart.reduce((s, c) => s + c.menuItem.price * c.quantity, 0);
 
-  const startNew = () => { setCart([]); setShowCart(false); setMode('new'); };
+  const startNew = () => { setCart([]); setShowCart(false); setAppendOrderId(null); setMode('new'); };
+  const startAddMore = (orderId: string) => { setCart([]); setShowCart(false); setAppendOrderId(orderId); setMode('new'); };
+  const backToList = () => { setMode('list'); setAppendOrderId(null); };
 
   const handleSend = async () => {
     if (cart.length === 0) return;
     setSending(true);
-    const res = await placeOrder({ type: 'TAKE_AWAY', items: cart });
+    const res = await placeOrder({ type: 'TAKE_AWAY', orderId: appendOrderId ?? undefined, items: cart });
     setSending(false);
-    if (res) { setCart([]); setMode('list'); }
+    if (res) { setCart([]); setAppendOrderId(null); setMode('list'); }
   };
+
+  const appendTarget = appendOrderId ? takeAwayOrders.find((o) => o.orderId === appendOrderId) : null;
 
   // ---- View a single existing take-away order (read-only status) ----
   const viewed = viewOrderId ? takeAwayOrders.find((o) => o.orderId === viewOrderId) : null;
@@ -76,9 +81,9 @@ const TakeAwayPage: React.FC = () => {
     return (
       <div className="flex flex-col h-[calc(100vh-48px)]">
         <div className="flex items-center gap-3 px-4 py-3 bg-card border-b border-border">
-          <button onClick={() => setMode('list')} className="p-2 rounded-lg hover:bg-muted"><ArrowLeft className="w-5 h-5 text-foreground" /></button>
+          <button onClick={backToList} className="p-2 rounded-lg hover:bg-muted"><ArrowLeft className="w-5 h-5 text-foreground" /></button>
           <div className="flex-1">
-            <h2 className="font-semibold text-foreground">New Take Away</h2>
+            <h2 className="font-semibold text-foreground">{appendTarget ? `Add to ${appendTarget.orderNo}` : 'New Take Away'}</h2>
             <p className="text-xs text-muted-foreground">{cart.length} items</p>
           </div>
           <button onClick={() => setShowCart(!showCart)} className="relative p-2 rounded-lg gradient-primary text-primary-foreground">
@@ -149,7 +154,7 @@ const TakeAwayPage: React.FC = () => {
                 <div className="flex justify-between text-sm"><span className="text-muted-foreground">Tax ({settings.taxPercent}%)</span><span className="font-medium text-foreground">₹{(cartTotal * settings.taxPercent / 100).toFixed(1)}</span></div>
                 <div className="flex justify-between text-base font-bold pt-2 border-t border-border"><span className="text-foreground">Total</span><span className="text-primary">₹{(cartTotal * (1 + settings.taxPercent / 100)).toFixed(1)}</span></div>
                 <button onClick={handleSend} disabled={sending} className="w-full mt-3 py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60">
-                  {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send to Kitchen
+                  {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {appendTarget ? 'Add to Order' : 'Send to Kitchen'}
                 </button>
               </div>
             )}
@@ -180,14 +185,21 @@ const TakeAwayPage: React.FC = () => {
           {takeAwayOrders.map((order) => {
             const ready = order.items.every((i) => i.status === 'ready' || i.status === 'completed');
             return (
-              <motion.button key={order.orderId} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
-                onClick={() => setViewOrderId(order.orderId!)}
-                className={`p-4 rounded-xl border shadow-sm text-left transition-colors ${ready ? 'border-success/50 bg-success/5' : 'bg-card border-border hover:border-primary/50'}`}>
-                <p className="font-semibold text-foreground text-sm truncate">{order.orderNo}</p>
-                <p className="text-xs text-muted-foreground mt-1">{order.items.length} items</p>
-                <p className={`text-xs font-medium mt-1 ${ready ? 'text-success' : 'text-primary'}`}>{ready ? 'Ready to serve' : 'Preparing…'}</p>
-                <p className="text-sm font-bold text-primary mt-1">₹{order.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0)}</p>
-              </motion.button>
+              <motion.div key={order.orderId} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
+                className="relative">
+                <button onClick={() => setViewOrderId(order.orderId!)}
+                  className={`w-full p-4 rounded-xl border shadow-sm text-left transition-colors ${ready ? 'border-success/50 bg-success/5' : 'bg-card border-border hover:border-primary/50'}`}>
+                  <p className="font-semibold text-foreground text-sm truncate pr-6">{order.orderNo}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{order.items.length} items</p>
+                  <p className={`text-xs font-medium mt-1 ${ready ? 'text-success' : 'text-primary'}`}>{ready ? 'Ready to serve' : 'Preparing…'}</p>
+                  <p className="text-sm font-bold text-primary mt-1">₹{order.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0)}</p>
+                </button>
+                <button onClick={(e) => { e.stopPropagation(); startAddMore(order.orderId!); }}
+                  className="absolute top-2 right-2 w-6 h-6 rounded-full gradient-primary text-primary-foreground flex items-center justify-center shadow hover:opacity-90 transition-opacity"
+                  title="Add more items to this order">
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
             );
           })}
         </div>

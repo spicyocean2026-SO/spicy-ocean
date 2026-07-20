@@ -11,6 +11,13 @@ const OrderItemSchema = new Schema(
     category: { type: String, default: "" },
     quantity: { type: Number, required: true, min: 1 },
     status: { type: String, enum: ITEM_STATUSES, default: "added" },
+    // How much of this item's quantity has already been sent to the kitchen
+    // printer (KOT). New quantity beyond this is what a fresh KOT prints.
+    printedQty: { type: Number, default: 0 },
+    // Which "round" of ordering this item belongs to. The first send is batch 1;
+    // every later add to the same running order bumps the batch, so the kitchen
+    // can separate the newest additions from earlier ones.
+    batch: { type: Number, default: 1 },
   },
   { _id: false }
 );
@@ -49,6 +56,14 @@ const OrderSchema = new Schema(
 );
 
 export type OrderDoc = InferSchemaType<typeof OrderSchema>;
+
+// In development, Next.js keeps the Node process alive across hot reloads and
+// Mongoose caches compiled models — so a newly added schema field (e.g. `batch`)
+// would be silently dropped on save until a full restart. Recompile the model in
+// dev so the current schema (all fields) is always used. Production compiles once.
+if (process.env.NODE_ENV !== "production" && mongoose.models.Order) {
+  mongoose.deleteModel("Order");
+}
 
 export const Order: Model<OrderDoc> =
   (mongoose.models.Order as Model<OrderDoc>) ||
@@ -102,6 +117,8 @@ export function serializeOrder(doc: any) {
       },
       quantity: i.quantity,
       status: i.status,
+      printedQty: i.printedQty ?? 0,
+      batch: i.batch ?? 1,
     })),
   };
 }

@@ -33,6 +33,9 @@ const patchSchema = z.object({
   itemQuantities: z.array(z.object({ menuItemId: z.string(), quantity: z.number().int().min(0) })).optional(),
   paymentStatus: z.enum(["pending", "paid"]).optional(),
   tableFreed: z.boolean().optional(),
+  // Mark these items as fully printed to the kitchen (printedQty = quantity),
+  // so the next KOT only prints newly added quantity.
+  markPrintedItemIds: z.array(z.string()).optional(),
 });
 
 // PATCH /api/orders/[id] — update item statuses, quantities, or payment.
@@ -52,7 +55,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const order = await Order.findById(id);
     if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
 
-    const { itemStatuses, allStatus, itemQuantities, paymentStatus, tableFreed } = parsed.data;
+    const { itemStatuses, allStatus, itemQuantities, paymentStatus, tableFreed, markPrintedItemIds } = parsed.data;
 
     if (allStatus) {
       order.items.forEach((i: any) => (i.status = allStatus));
@@ -69,6 +72,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (it) it.quantity = u.quantity;
       }
       order.items = order.items.filter((i: any) => i.quantity > 0) as any;
+    }
+    if (markPrintedItemIds) {
+      for (const id of markPrintedItemIds) {
+        const it = order.items.find((i: any) => i.menuItemId === id);
+        if (it) it.printedQty = it.quantity;
+      }
     }
     if (paymentStatus) order.paymentStatus = paymentStatus;
     if (typeof tableFreed === "boolean") order.tableFreed = tableFreed;

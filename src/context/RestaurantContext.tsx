@@ -18,6 +18,8 @@ export interface OrderItem {
   menuItem: MenuItem;
   quantity: number;
   status: 'added' | 'cooking' | 'ready' | 'completed';
+  printedQty?: number;
+  batch?: number;
 }
 
 export interface TableOrder {
@@ -85,6 +87,7 @@ interface RestaurantContextType {
   placeOrder: (input: { type: TableOrder['type']; tableNumber?: number; items: CartLine[] }) => Promise<TableOrder | null>;
   updateItemStatus: (orderId: string, menuItemId: string, status: OrderItem['status']) => Promise<void>;
   updateItemQuantity: (orderId: string, menuItemId: string, quantity: number) => Promise<void>;
+  markItemsPrinted: (orderId: string, menuItemIds: string[]) => Promise<void>;
   markPaid: (orderId: string) => Promise<void>;
   freeTable: (order: TableOrder) => Promise<void>;
   clearOrder: (order: TableOrder) => Promise<void>;
@@ -145,6 +148,8 @@ function mapOrder(o: any): TableOrder {
       menuItem: i.menuItem,
       quantity: i.quantity,
       status: i.status,
+      printedQty: i.printedQty ?? 0,
+      batch: i.batch ?? 1,
     })),
   };
 }
@@ -451,6 +456,16 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     await refreshOrders();
   };
 
+  const markItemsPrinted = async (orderId: string, menuItemIds: string[]) => {
+    if (menuItemIds.length === 0) return;
+    const res = await fetch(`/api/orders/${orderId}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markPrintedItemIds: menuItemIds }),
+    });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); toast.error(d?.error || 'Update failed'); return; }
+    await refreshOrders();
+  };
+
   const markPaid = async (orderId: string) => {
     const res = await fetch(`/api/orders/${orderId}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -531,7 +546,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
       menuItems, teaSnacksItems, menuLoading, addMenuItem, updateMenuItem, deleteMenuItem,
       tables,
       activeOrders, ordersLoading, getTableOrder, refreshOrders, placeOrder,
-      updateItemStatus, updateItemQuantity, markPaid, freeTable, clearOrder, currentRole,
+      updateItemStatus, updateItemQuantity, markItemsPrinted, markPaid, freeTable, clearOrder, currentRole,
       navBadges, markPageActive,
       isCounterAuthenticated, authenticateCounter, logoutCounter, changePin,
       settings, updateSettings, playOrderSound, playReadySound,

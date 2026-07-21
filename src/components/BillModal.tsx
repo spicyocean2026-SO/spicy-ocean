@@ -10,15 +10,12 @@ interface BillModalProps {
   invoiceNumber: string;
   onClose: () => void;
   autoPrint?: boolean;
-  paymentMethod?: "cash" | "upi" | string;
-  paidAmount?: number;
-  transactionStatus?: string;
-  qrCodeData?: string;
   onPrinted?: () => void;
-  receiptNumber?: string;
 }
 
-const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose, autoPrint, paymentMethod, paidAmount, transactionStatus, qrCodeData, onPrinted, receiptNumber }) => {
+const formatINR = (n: number) => n.toLocaleString('en-IN');
+
+const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose, autoPrint, onPrinted }) => {
   const { settings } = useRestaurant();
   const billRef = useRef<HTMLDivElement>(null);
   const printedRef = React.useRef(false);
@@ -34,29 +31,31 @@ const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose, au
   const handlePrint = () => {
     const w = window.open('', '_blank', 'width=350,height=600');
     if (!w) return;
-    const methodLabel = paymentMethod === 'upi' ? 'UPI' : 'Cash';
-    const qrImage = paymentMethod === 'upi' ? `<img src="${qrCodeData || '/QR.jpeg'}" alt="QR Code" style="width:180px;height:180px;margin:10px auto;display:block;" />` : '';
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt ${invoiceNumber}</title>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
-body { font-family: 'Courier New', ui-monospace, monospace; font-size:12px; padding:10px; max-width:300px; margin:0 auto; color:#000; background:#fff; }
+body { font-family: 'Courier New', ui-monospace, monospace; font-size:12px; padding:12px; max-width:300px; margin:0 auto; color:#000; background:#fff; line-height:1.5; }
 .center { text-align:center; }
 .right { text-align:right; }
 .bold { font-weight:bold; }
-.line { border-top:1px dashed #000; margin:8px 0; }
+.line { border-top:1px dashed #000; margin:10px 0; }
 .logo { width:80px; height:80px; object-fit:contain; margin:0 auto 6px; display:block; }
 .tag { font-size:10px; margin-bottom:4px; }
 table { width:100%; border-collapse:collapse; font-size:12px; }
 td { padding:3px 0; vertical-align:top; }
-.grand { font-size:15px; padding:6px 0; border-top:1px dashed #000; border-bottom:1px dashed #000; margin-top:4px; }
-.footer { margin-top:12px; text-align:center; font-size:11px; line-height:1.5; }
 .inv { display:inline-block; border:1px solid #000; padding:2px 8px; font-weight:bold; margin:4px 0; }
+.summary-title { font-size:10px; font-weight:bold; letter-spacing:0.5px; color:#444; margin-bottom:4px; }
+.srow { display:flex; justify-content:space-between; padding:2px 0; }
+.discount { color:#16a34a; font-weight:bold; }
+.grand-row { display:flex; justify-content:space-between; align-items:center; font-weight:bold; font-size:16px; padding:8px 0; border-top:2px solid #000; border-bottom:2px solid #000; margin-top:6px; }
+.footer { margin-top:14px; text-align:center; font-size:11px; line-height:1.6; }
 @media print { body { padding:0; } }
 </style></head><body>
 <div class="center">
   <img src="${logoUrl}" class="logo" alt="logo" />
   <h1>SPICY OCEAN</h1>
-  <div class="tag">Biggest Open Kitchen on Beach Road 🌊</div>
+  <div class="tag">Address:Ramapuram Beach Road, Near CEC collage</div>
+  <p class="tag">Chirala - 523155, Andhra Pradesh</p>
   ${settings.gstNumber ? `<div class="tag">GST: ${settings.gstNumber}</div>` : ''}
   <div class="inv">Receipt #${invoiceNumber}</div>
 </div>
@@ -73,16 +72,15 @@ td { padding:3px 0; vertical-align:top; }
   ${order.items.map(i => `<tr><td>${i.menuItem.name}</td><td class="right">${i.quantity}</td><td class="right">${i.menuItem.price}</td><td class="right">${i.menuItem.price * i.quantity}</td></tr>`).join('')}
 </table>
 <div class="line"></div>
-<table>
-  <tr><td>Payment Method</td><td class="right">${methodLabel}</td></tr>
-  <tr><td>Paid Amount</td><td class="right">₹${paidAmount ?? grandTotal}</td></tr>
-  <tr><td>Status</td><td class="right">${transactionStatus ?? 'Paid'}</td></tr>
-</table>
-${qrImage ? `<div class="line"></div><div class="center">${qrImage}</div>` : ''}
+<div class="srow"><span>Total Items</span><span>${itemCount}</span></div>
 <div class="line"></div>
+<div class="summary-title">BILLING SUMMARY</div>
+<div class="srow"><span>Subtotal</span><span>₹${formatINR(subtotal)}</span></div>
+${discountAmount > 0 ? `<div class="srow discount"><span>Discount${order.discountType === 'percentage' ? ` (${order.discountValue}%)` : ''}</span><span>-₹${formatINR(discountAmount)}</span></div>` : ''}
+<div class="grand-row"><span>GRAND TOTAL</span><span>₹${formatINR(grandTotal)}</span></div>
 <div class="footer">
-  <div>Thank You for Visiting</div>
-  <div>Visit Again</div>
+  <div>Thank You for Dining with Spicy Ocean</div>
+  <div>Visit Again for Fresh Seafood &amp; Tea</div>
 </div>
 <script>
   window.onload = () => {
@@ -135,7 +133,8 @@ ${qrImage ? `<div class="line"></div><div class="center">${qrImage}</div>` : ''}
             <div className="text-center">
               <img src="/logo.png" alt="Spicy Ocean" className="w-20 h-20 object-contain mx-auto mb-1" />
               <h2 className="text-xl font-bold tracking-wider">SPICY OCEAN</h2>
-              <p className="text-[10px]">Biggest Open Kitchen on Beach Road 🌊</p>
+              <p className="text-[10px]">Address: Ramapuram Beach Road, Near CEC collage</p>
+              <p className="text-[10px]">Chirala - 523155, Andhra Pradesh</p>
               {settings.gstNumber && <p className="text-[10px]">GST: {settings.gstNumber}</p>}
               <div className="inline-block border border-black px-2 py-0.5 mt-2 font-bold text-[11px]">
                 Invoice #{invoiceNumber}
@@ -156,7 +155,7 @@ ${qrImage ? `<div class="line"></div><div class="center">${qrImage}</div>` : ''}
               <span className="col-span-3 text-right">Total</span>
             </div>
             {order.items.map(item => (
-              <div key={item.menuItem.id} className="grid grid-cols-12 gap-1 py-0.5">
+              <div key={item.menuItem.id} className="grid grid-cols-12 gap-1 py-1 border-b border-neutral-100 last:border-0">
                 <span className="col-span-5 truncate">{item.menuItem.name}</span>
                 <span className="col-span-2 text-right">{item.quantity}</span>
                 <span className="col-span-2 text-right">{item.menuItem.price}</span>
@@ -166,26 +165,24 @@ ${qrImage ? `<div class="line"></div><div class="center">${qrImage}</div>` : ''}
 
             <div className="border-t border-dashed border-black my-2" />
 
-            <div className="flex justify-between"><span>Total Items</span><span>{itemCount}</span></div>
-            <div className="flex justify-between"><span>Subtotal</span><span>₹{subtotal}</span></div>
-            {discountAmount > 0 && (
-              <div className="flex justify-between"><span>Discount{order.discountType === 'percentage' ? ` (${order.discountValue}%)` : ''}</span><span>-₹{discountAmount}</span></div>
-            )}
+            <div className="flex justify-between text-neutral-500"><span>Total Items</span><span>{itemCount}</span></div>
 
-            <div className="border-y border-dashed border-black mt-2 py-1.5 flex justify-between font-bold text-[15px]">
-              <span>GRAND TOTAL</span><span>₹{grandTotal}</span>
-            </div>
-
-            <div className="mt-3 text-[11px] leading-relaxed">
-              <div className="flex justify-between"><span>Payment Method</span><span>{paymentMethod?.toUpperCase()}</span></div>
-            </div>
-            {paymentMethod === 'upi' ? (
-              <div className="mt-3 text-center">
-                <img src="/QR.jpeg" alt="UPI QR" className="mx-auto h-36 w-36 object-contain" />
-                <p className="text-[10px] text-slate-500 mt-2">Scan this QR to pay</p>
+            <div className="mt-3 pt-2 border-t border-dashed border-black">
+              <p className="text-[10px] font-bold tracking-wide text-neutral-500 mb-1.5">BILLING SUMMARY</p>
+              <div className="flex justify-between text-neutral-500"><span>Subtotal</span><span>₹{formatINR(subtotal)}</span></div>
+              {discountAmount > 0 && (
+                <div className="flex justify-between text-green-600 font-semibold mt-1">
+                  <span>Discount{order.discountType === 'percentage' ? ` (${order.discountValue}%)` : ''}</span>
+                  <span>-₹{formatINR(discountAmount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center mt-2 py-2 border-y-2 border-black">
+                <span className="font-bold text-[13px] tracking-wide">GRAND TOTAL</span>
+                <span className="font-extrabold text-[17px]">₹{formatINR(grandTotal)}</span>
               </div>
-            ) : null}
-            <div className="text-center text-[11px] mt-3 leading-relaxed">
+            </div>
+
+            <div className="text-center text-[11px] mt-4 leading-relaxed text-neutral-600">
               <div>Thank You for Dining with Spicy Ocean 🌊</div>
               <div>Visit Again for Fresh Seafood & Tea</div>
             </div>

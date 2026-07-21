@@ -16,6 +16,9 @@ function mapOrder(o: any): TableOrder {
     orderId: o.orderId, orderNo: o.orderNo, tableNumber: o.tableNumber,
     paymentStatus: o.paymentStatus, createdAt: o.createdAt, type: o.type,
     items: (o.items ?? []).map((i: any) => ({ menuItem: i.menuItem, quantity: i.quantity, status: i.status })),
+    subtotal: o.subtotal, discountType: o.discountType, discountValue: o.discountValue,
+    discountAmount: o.discountAmount, grandTotal: o.grandTotal, billGenerated: o.billGenerated,
+    paymentMethod: o.paymentMethod, paidAmount: o.paidAmount, receiptNumber: o.receiptNumber,
   };
 }
 
@@ -196,6 +199,10 @@ const CounterPage: React.FC = () => {
           ) : (
             closed.map((order) => {
               const total = orderTotal(order);
+              const finalAmount = order.grandTotal ?? total;
+              const originalAmount = order.subtotal ?? total;
+              const discountAmount = order.discountAmount || 0;
+              const hasDiscount = discountAmount > 0;
               return (
                 <div key={order.orderId} className="bg-card rounded-xl border border-border p-4 shadow-sm flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -203,13 +210,30 @@ const CounterPage: React.FC = () => {
                       <h3 className="font-semibold text-foreground">{labelFor(order)}</h3>
                       <Badge className="text-xs bg-muted text-muted-foreground">{getTypeLabel(order.type)}</Badge>
                       <Badge className={order.paymentStatus === 'paid' ? 'bg-success text-success-foreground text-xs' : 'bg-highlight text-highlight-foreground text-xs'}>{order.paymentStatus}</Badge>
+                      {order.paymentMethod && (
+                        <Badge className="text-xs bg-primary/10 text-primary">{order.paymentMethod.toUpperCase()}</Badge>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
                       {order.items.length} items · {new Date(order.createdAt).toLocaleString()}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
-                    <span className="font-bold text-primary">₹{(order.grandTotal || total).toFixed(0)}</span>
+                    {hasDiscount ? (
+                      <div className="text-sm min-w-[150px]">
+                        <div className="flex justify-between gap-4 text-muted-foreground">
+                          <span>Original</span><span>₹{originalAmount.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="flex justify-between gap-4 text-success font-medium">
+                          <span>Discount</span><span>-₹{discountAmount.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="flex justify-between gap-4 font-bold text-primary border-t border-dashed border-border mt-1 pt-1">
+                          <span>Paid</span><span>₹{finalAmount.toLocaleString('en-IN')}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="font-bold text-primary">₹{finalAmount.toLocaleString('en-IN')}</span>
+                    )}
                     <button onClick={() => setViewBill({ order, invoice: order.receiptNumber || order.orderNo || '' })}
                       className="px-3 py-2 rounded-lg bg-muted text-foreground text-xs font-medium hover:bg-muted/70 transition-colors">
                       View Bill
@@ -274,9 +298,6 @@ const CounterPage: React.FC = () => {
           <BillModal
             order={viewBill.order}
             invoiceNumber={viewBill.invoice}
-            paymentMethod={viewBill.order.paymentMethod || 'cash'}
-            paidAmount={viewBill.order.paidAmount ?? viewBill.order.grandTotal ?? orderTotal(viewBill.order)}
-            transactionStatus={viewBill.order.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
             onClose={() => setViewBill(null)}
           />
         )}

@@ -15,11 +15,15 @@ export async function GET(request: Request) {
     const auth = await requireRole(["owner"]);
     if ("response" in auth) return auth.response;
 
-    const fromParam = new URL(request.url).searchParams.get("from");
+    const sp = new URL(request.url).searchParams;
+    const fromParam = sp.get("from");
+    const toParam = sp.get("to");
     const from = fromParam ? new Date(fromParam) : new Date(0);
+    const createdAt: Record<string, Date> = { $gte: from };
+    if (toParam) createdAt.$lte = new Date(toParam);
 
     await connectDB();
-    const orders = await Order.find({ status: "cleared", createdAt: { $gte: from } })
+    const orders = await Order.find({ status: "cleared", createdAt })
       .select("items createdAt")
       .lean();
 

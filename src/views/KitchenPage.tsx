@@ -39,28 +39,26 @@ const KitchenPage: React.FC = () => {
     return Array.from(map.values()).sort((a, b) => b.totalQty - a.totalQty);
   })();
 
-  const handlePrint = (order: TableOrder) => {
-    // Only print the newly added quantity that hasn't been sent to the kitchen
-    // printer yet (KOT delta) — not items from earlier tickets.
-    const deltas = order.items
-      .filter((i) => isPending(i.status))
-      .map((i) => ({ item: i, newQty: i.quantity - (i.printedQty ?? 0) }))
-      .filter((d) => d.newQty > 0);
+  const handlePrint = (order: TableOrder, items: TableOrder['items'], ticketLabel?: string) => {
+    // Print the full quantity of this batch every time — the button can be
+    // clicked again (e.g. paper jam, needs a duplicate ticket) without being
+    // blocked by what was already sent to the printer.
+    const toPrint = items.filter((i) => isPending(i.status));
 
-    if (deltas.length === 0) {
-      toast.info('No new items to print since the last kitchen ticket.');
+    if (toPrint.length === 0) {
+      toast.info('No items to print.');
       return;
     }
 
-    const printContent = deltas
-      .map((d) => `${d.item.menuItem.name} x${d.newQty} - ₹${d.item.menuItem.price * d.newQty}`)
+    const printContent = toPrint
+      .map((i) => `${i.menuItem.name} x${i.quantity} - ₹${i.menuItem.price * i.quantity}`)
       .join('\n');
     const label = labelFor(order);
     const w = window.open('', '_blank');
     if (w) {
       w.document.write(`<pre style="font-family:monospace;font-size:14px;">
 <strong>Spicy Ocean - Kitchen Order</strong>
-${label} ${order.type === 'TAKE_AWAY' ? '🥡 Take Away' : order.type === 'TEA_SNACKS' ? '☕ Tea & Snacks' : '🍽 Dine-In'}
+${label} ${order.type === 'TAKE_AWAY' ? '🥡 Take Away' : order.type === 'TEA_SNACKS' ? '☕ Tea & Snacks' : '🍽 Dine-In'}${ticketLabel ? `\n${ticketLabel}` : ''}
 ${'─'.repeat(30)}
 ${printContent}
 ${'─'.repeat(30)}
@@ -69,9 +67,8 @@ ${'─'.repeat(30)}
       w.close();
     }
 
-    // Mark the printed quantity so the next ticket only shows further additions.
     if (order.orderId) {
-      markItemsPrinted(order.orderId, deltas.map((d) => d.item.menuItem.id));
+      markItemsPrinted(order.orderId, toPrint.map((i) => i.menuItem.id));
     }
   };
 
@@ -152,7 +149,7 @@ ${'─'.repeat(30)}
         </div>
       ) : (
         // ---- Per-table cards ----
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
           <AnimatePresence>
             {orders.map((order) => {
               const typeInfo = getTypeInfo(order.type);
@@ -174,26 +171,38 @@ ${'─'.repeat(30)}
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge className={`text-xs ${typeInfo.badgeClass}`}>{typeInfo.label}</Badge>
-                      <button onClick={() => handlePrint(order)} className="p-2 rounded-lg bg-primary-foreground/10 hover:bg-primary-foreground/20 transition-colors">
-                        <Printer className="w-4 h-4" />
-                      </button>
                     </div>
                   </div>
                   {batches.length <= 1 ? (
-                    <div className="px-4 py-2">{pending.map(renderItem)}</div>
+                    <div className="px-4 py-2">
+                      <div className="flex items-center justify-end mb-1">
+                        <button onClick={() => handlePrint(order, pending)}
+                          className="p-1.5 rounded-md hover:bg-muted transition-colors" title="Print this list">
+                          <Printer className="w-3.5 h-3.5 text-muted-foreground" />
+                        </button>
+                      </div>
+                      {pending.map(renderItem)}
+                    </div>
                   ) : (
-                    <div className="flex gap-3 overflow-x-auto p-4">
+                    <div className="flex flex-wrap gap-3 p-4">
                       {batches.map((b) => {
                         const itemsInBatch = pending.filter((i) => (i.batch ?? 1) === b);
                         const isLatest = b === maxBatch;
                         return (
                           <div key={b}
-                            className={`flex-1 min-w-[240px] rounded-xl border p-2 ${isLatest ? 'border-primary/50 bg-primary/5' : 'border-border bg-muted/30'}`}>
+                            className={`flex-1 min-w-[220px] rounded-xl border p-2 ${isLatest ? 'border-primary/50 bg-primary/5' : 'border-border bg-muted/30'}`}>
                             <div className="mb-2 flex items-center justify-between px-1">
                               <span className={`text-xs font-bold uppercase tracking-wide ${isLatest ? 'text-primary' : 'text-muted-foreground'}`}>
                                 {isLatest ? '🔔 New Order' : b === 1 ? 'Initial Order' : `Round ${b}`}
                               </span>
-                              <span className="text-[11px] text-muted-foreground">{itemsInBatch.length} item{itemsInBatch.length !== 1 ? 's' : ''}</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] text-muted-foreground">{itemsInBatch.length} item{itemsInBatch.length !== 1 ? 's' : ''}</span>
+                                <button
+                                  onClick={() => handlePrint(order, itemsInBatch, isLatest ? 'New Order' : b === 1 ? 'Initial Order' : `Round ${b}`)}
+                                  className="p-1 rounded-md hover:bg-background/60 transition-colors" title="Print this list">
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
                             {itemsInBatch.map(renderItem)}
                           </div>

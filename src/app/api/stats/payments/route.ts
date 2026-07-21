@@ -16,15 +16,19 @@ export async function GET(request: Request) {
     const auth = await requireRole(["owner"]);
     if ("response" in auth) return auth.response;
 
-    const fromParam = new URL(request.url).searchParams.get("from");
+    const sp = new URL(request.url).searchParams;
+    const fromParam = sp.get("from");
+    const toParam = sp.get("to");
     const from = fromParam ? new Date(fromParam) : new Date(0);
+    const createdAt: Record<string, Date> = { $gte: from };
+    if (toParam) createdAt.$lte = new Date(toParam);
 
     await connectDB();
 
     const settled = await Order.find({
       status: "cleared",
       paymentStatus: "paid",
-      createdAt: { $gte: from },
+      createdAt,
     })
       .select("items grandTotal discountAmount paymentMethod paidAt createdAt")
       .lean();
@@ -58,7 +62,7 @@ export async function GET(request: Request) {
     // Orders still awaiting payment (unbilled/open), since `from`.
     const pendingPayments = await Order.countDocuments({
       paymentStatus: "pending",
-      createdAt: { $gte: from },
+      createdAt,
     });
 
     return NextResponse.json({

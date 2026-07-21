@@ -310,8 +310,7 @@ const DineInPage: React.FC = () => {
           {cart.length > 0 && (
             <div className="p-4 border-t border-border space-y-2">
               <div className="flex justify-between text-sm"><span className="text-muted-foreground">Subtotal (new)</span><span className="font-medium text-foreground">₹{cartTotal}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-muted-foreground">Tax ({settings.taxPercent}%)</span><span className="font-medium text-foreground">₹{(cartTotal * settings.taxPercent / 100).toFixed(1)}</span></div>
-              <div className="flex justify-between text-base font-bold pt-2 border-t border-border"><span className="text-foreground">Total</span><span className="text-primary">₹{(cartTotal * (1 + settings.taxPercent / 100)).toFixed(1)}</span></div>
+              <div className="flex justify-between text-base font-bold pt-2 border-t border-border"><span className="text-foreground">Total</span><span className="text-primary">₹{cartTotal.toFixed(1)}</span></div>
               <button onClick={handleSend} disabled={sending}
                 className="w-full mt-3 py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60">
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send to Kitchen
@@ -325,7 +324,7 @@ const DineInPage: React.FC = () => {
               <div className="flex justify-between text-base font-bold">
                 <span className="text-foreground">Order Total</span>
                 <span className="text-primary">
-                  ₹{(sentOrder.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0) * (1 + settings.taxPercent / 100)).toFixed(0)}
+                  ₹{sentOrder.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0).toFixed(0)}
                 </span>
               </div>
               <button onClick={() => handleClose(sentOrder)} disabled={closing}

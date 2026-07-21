@@ -84,7 +84,7 @@ interface RestaurantContextType {
   ordersLoading: boolean;
   getTableOrder: (tableNumber: number) => TableOrder | undefined;
   refreshOrders: () => Promise<void>;
-  placeOrder: (input: { type: TableOrder['type']; tableNumber?: number; items: CartLine[] }) => Promise<TableOrder | null>;
+  placeOrder: (input: { type: TableOrder['type']; tableNumber?: number; orderId?: string; items: CartLine[] }) => Promise<TableOrder | null>;
   updateItemStatus: (orderId: string, menuItemId: string, status: OrderItem['status']) => Promise<void>;
   updateItemQuantity: (orderId: string, menuItemId: string, quantity: number) => Promise<void>;
   markItemsPrinted: (orderId: string, menuItemIds: string[]) => Promise<void>;
@@ -417,12 +417,12 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     [activeOrders]
   );
 
-  const placeOrder: RestaurantContextType['placeOrder'] = async ({ type, tableNumber = 0, items }) => {
+  const placeOrder: RestaurantContextType['placeOrder'] = async ({ type, tableNumber = 0, orderId, items }) => {
     if (items.length === 0) { toast.error('Add at least one item'); return null; }
     const res = await fetch('/api/orders', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        type, tableNumber,
+        type, tableNumber, orderId,
         items: items.map((c) => ({
           menuItemId: c.menuItem.id, name: c.menuItem.name, price: c.menuItem.price,
           category: c.menuItem.category, quantity: c.quantity,

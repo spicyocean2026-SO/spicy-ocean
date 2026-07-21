@@ -81,7 +81,6 @@ td { padding:3px 0; vertical-align:top; }
 ${qrImage ? `<div class="line"></div><div class="center">${qrImage}</div>` : ''}
 <div class="line"></div>
 <div class="footer">
-  <div>Payment Method: ${methodLabel}</div>
   <div>Thank You for Visiting</div>
   <div>Visit Again</div>
 </div>

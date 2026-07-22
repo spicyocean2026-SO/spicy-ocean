@@ -1,7 +1,78 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Loader2, Phone } from "lucide-react";
+import { Phone, UtensilsCrossed } from "lucide-react";
+
+const MAP_EMBED_SRC = "https://www.google.com/maps?q=15.8435,80.3524&z=16&output=embed";
+const PHONE_NUMBERS = ["7416896578", "7416986578"];
+
+export default function PublicMenuPage() {
+  const telHref = `tel:${PHONE_NUMBERS[0]}`;
+
+  return (
+    <div className="min-h-screen bg-background flex flex-col">
+      {/* Header + call */}
+      <header className="sticky top-0 z-20 bg-card/95 backdrop-blur border-b border-border">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
+          <img src="/logo.png" alt="Spicy Ocean" className="h-10 w-10 rounded-lg object-cover flex-shrink-0" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-base font-bold text-gradient leading-tight truncate">Spicy Ocean</h1>
+            <p className="text-[11px] text-muted-foreground truncate">Biggest Open Kitchen on Beach Road 🌊</p>
+          </div>
+          <a href={telHref} className="flex items-center gap-2 rounded-full gradient-primary text-primary-foreground px-4 py-2 text-sm font-semibold shadow-sm active:scale-95 transition-transform">
+            <Phone className="w-4 h-4" /> Call
+          </a>
+        </div>
+        <div className="bg-primary/10 text-primary text-center text-xs py-1.5 font-medium flex items-center justify-center gap-1 flex-wrap px-2">
+          <span>📞 Tap to call:</span>
+          {PHONE_NUMBERS.map((num, i) => (
+            <span key={num} className="flex items-center gap-1">
+              <a href={`tel:${num}`} className="underline underline-offset-2">{num}</a>
+              {i < PHONE_NUMBERS.length - 1 && <span className="text-primary/50">/</span>}
+            </span>
+          ))}
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-10 flex flex-col items-center gap-6">
+        <div className="w-full bg-card rounded-2xl border border-border shadow-sm p-8 flex flex-col items-center text-center gap-3">
+          <div className="w-14 h-14 rounded-full gradient-primary flex items-center justify-center">
+            <UtensilsCrossed className="w-7 h-7 text-primary-foreground" />
+          </div>
+          <h2 className="text-xl font-bold text-foreground">Menu Coming Soon</h2>
+          <p className="text-sm text-muted-foreground max-w-sm">
+            We&apos;re updating our menu. Please check back shortly — or give us a call to place your order.
+          </p>
+          <div className="flex items-center gap-3 flex-wrap justify-center mt-1">
+            {PHONE_NUMBERS.map((num) => (
+              <a key={num} href={`tel:${num}`} className="flex items-center gap-2 rounded-full bg-primary/10 text-primary px-4 py-2 text-sm font-semibold">
+                <Phone className="w-4 h-4" /> {num}
+              </a>
+            ))}
+          </div>
+        </div>
+
+        {/* <div className="w-full rounded-2xl overflow-hidden border border-border shadow-sm">
+          <iframe
+            title="Spicy Ocean location"
+            src={MAP_EMBED_SRC}
+            className="w-full h-64 sm:h-80"
+            style={{ border: 0 }}
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+        </div> */}
+      </main>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------
+ * Full menu browsing UI (diet filter, category chips, items list) — kept
+ * here commented out so it can be restored once the menu is ready again.
+ * Do not delete; uncomment and swap back in for PublicMenuPage above.
+ * ------------------------------------------------------------------------
+
+import { useMemo } from "react";
 
 interface MenuItem {
   id: string;
@@ -50,7 +121,7 @@ function DietMark({ type }: { type: "VEG" | "NON_VEG" }) {
   );
 }
 
-export default function PublicMenuPage() {
+function PublicMenuPageFull() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [phone, setPhone] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,7 +179,6 @@ export default function PublicMenuPage() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      {/* Header + call */}
       <header className="sticky top-0 z-20 bg-card/95 backdrop-blur border-b border-border">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
           <img src="/logo.png" alt="Spicy Ocean" className="h-10 w-10 rounded-lg object-cover flex-shrink-0" />
@@ -139,7 +209,6 @@ export default function PublicMenuPage() {
         <div className="flex-1 flex items-center justify-center py-24 text-muted-foreground">No menu items yet.</div>
       ) : (
         <>
-          {/* Veg / Non-Veg toggle */}
           <div className="max-w-5xl mx-auto w-full px-4 pt-3">
             <div className="inline-flex rounded-full bg-muted p-1">
               {dietTabs.map((t) => (
@@ -158,7 +227,6 @@ export default function PublicMenuPage() {
             </div>
           </div>
 
-          {/* Category chips */}
           <nav className="sticky top-[57px] z-10 bg-background/95 backdrop-blur border-b border-border mt-3">
             <div className="max-w-5xl mx-auto px-3 py-2 flex gap-2 overflow-x-auto no-scrollbar">
               {categories.map((cat) => (
@@ -175,7 +243,6 @@ export default function PublicMenuPage() {
             </div>
           </nav>
 
-          {/* Items */}
           <main className="flex-1 max-w-5xl mx-auto w-full px-4 py-4">
             <h2 className="text-lg font-bold text-foreground mb-3">{effectiveActive}</h2>
             <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -197,3 +264,5 @@ export default function PublicMenuPage() {
     </div>
   );
 }
+
+------------------------------------------------------------------------- */

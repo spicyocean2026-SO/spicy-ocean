@@ -204,9 +204,9 @@ const CounterPage: React.FC = () => {
               const discountAmount = order.discountAmount || 0;
               const hasDiscount = discountAmount > 0;
               return (
-                <div key={order.orderId} className="bg-card rounded-xl border border-border p-4 shadow-sm flex items-center justify-between gap-3">
+                <div key={order.orderId} className="bg-card rounded-xl border border-border p-4 shadow-sm flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-semibold text-foreground">{labelFor(order)}</h3>
                       <Badge className="text-xs bg-muted text-muted-foreground">{getTypeLabel(order.type)}</Badge>
                       <Badge className={order.paymentStatus === 'paid' ? 'bg-success text-success-foreground text-xs' : 'bg-highlight text-highlight-foreground text-xs'}>{order.paymentStatus}</Badge>
@@ -218,7 +218,7 @@ const CounterPage: React.FC = () => {
                       {order.items.length} items · {new Date(order.createdAt).toLocaleString()}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 flex-shrink-0">
+                  <div className="flex items-center gap-3 flex-wrap flex-shrink-0">
                     {hasDiscount ? (
                       <div className="text-sm min-w-[150px]">
                         <div className="flex justify-between gap-4 text-muted-foreground">

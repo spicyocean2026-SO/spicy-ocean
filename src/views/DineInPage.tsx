@@ -210,8 +210,7 @@ const DineInPage: React.FC = () => {
                   <>
                     {vegItems.length > 0 && (
                       <div>
-                        <h3 className="text-sm font-semibold text-foreground mb-3">Veg Items</h3>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <AnimatePresence mode="popLayout">
                             {vegItems.map((item) => <FoodItemCard key={item.id} item={item} onAdd={addToCart} />)}
                           </AnimatePresence>

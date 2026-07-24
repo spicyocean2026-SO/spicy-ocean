@@ -29,7 +29,7 @@ export interface TableOrder {
   items: OrderItem[];
   paymentStatus: 'pending' | 'paid';
   createdAt: string | Date;
-  type: 'DINE_IN' | 'TAKE_AWAY' | 'TEA_SNACKS';
+  type: 'DINE_IN' | 'TAKE_AWAY' | 'TEA_SNACKS' | 'RESORT_TAKE_AWAY';
   tableFreed?: boolean;
   // Billing / payment (populated once the cashier generates the bill).
   subtotal?: number;
@@ -50,7 +50,7 @@ export interface TableOrder {
 
 export interface OrderHistoryEntry {
   orderId: string;
-  type: 'DINE_IN' | 'TAKE_AWAY' | 'TEA_SNACKS';
+  type: 'DINE_IN' | 'TAKE_AWAY' | 'TEA_SNACKS' | 'RESORT_TAKE_AWAY';
   items: { name: string; quantity: number; price: number }[];
   total: number;
   timestamp: string;

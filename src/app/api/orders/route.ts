@@ -36,7 +36,7 @@ export async function GET(request: Request) {
 }
 
 const createSchema = z.object({
-  type: z.enum(["DINE_IN", "TAKE_AWAY", "TEA_SNACKS"]),
+  type: z.enum(["DINE_IN", "TAKE_AWAY", "TEA_SNACKS", "RESORT_TAKE_AWAY"]),
   tableNumber: z.number().int().optional(),
   orderId: z.string().optional(),
   items: z

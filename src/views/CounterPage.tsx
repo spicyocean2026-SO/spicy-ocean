@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, ReceiptText, BarChart3, LogOut, FileText, PackageOpen, Coffee, Loader2 } from 'lucide-react';
+import { Lock, ReceiptText, BarChart3, LogOut, FileText, PackageOpen, Coffee, Palmtree, Loader2 } from 'lucide-react';
 import { useRestaurant, TableOrder } from '@/context/RestaurantContext';
 import OrderCard from '@/components/OrderCard';
 import BillModal from '@/components/BillModal';
@@ -23,7 +23,7 @@ function mapOrder(o: any): TableOrder {
 }
 
 const labelFor = (o: TableOrder) => o.type === 'DINE_IN' ? `Table ${o.tableNumber}` : (o.orderNo || o.orderId || '');
-const getTypeLabel = (t: string) => t === 'TAKE_AWAY' ? 'Take Away' : t === 'TEA_SNACKS' ? 'Tea & Snacks' : 'Dine-In';
+const getTypeLabel = (t: string) => t === 'TAKE_AWAY' ? 'Take Away' : t === 'TEA_SNACKS' ? 'Tea & Snacks' : t === 'RESORT_TAKE_AWAY' ? 'Resort Take Away' : 'Dine-In';
 
 type ClosedPeriod = 'today' | 'week' | 'month' | 'all';
 const CLOSED_PERIODS: { id: ClosedPeriod; label: string }[] = [
@@ -31,6 +31,15 @@ const CLOSED_PERIODS: { id: ClosedPeriod; label: string }[] = [
   { id: 'week', label: 'This Week' },
   { id: 'month', label: 'This Month' },
   { id: 'all', label: 'All' },
+];
+
+type ClosedTypeFilter = 'all' | 'DINE_IN' | 'TAKE_AWAY' | 'TEA_SNACKS' | 'RESORT_TAKE_AWAY';
+const CLOSED_TYPE_FILTERS: { id: ClosedTypeFilter; label: string }[] = [
+  { id: 'all', label: 'All Types' },
+  { id: 'DINE_IN', label: 'Dine-In' },
+  { id: 'TAKE_AWAY', label: 'Take Away' },
+  { id: 'TEA_SNACKS', label: 'Tea & Snacks' },
+  { id: 'RESORT_TAKE_AWAY', label: 'Resort Take Away' },
 ];
 function closedFrom(period: ClosedPeriod): Date | null {
   if (period === 'all') return null;
@@ -53,19 +62,21 @@ const CounterPage: React.FC = () => {
   const [closed, setClosed] = useState<TableOrder[]>([]);
   const [closedLoading, setClosedLoading] = useState(false);
   const [closedPeriod, setClosedPeriod] = useState<ClosedPeriod>('today');
+  const [closedType, setClosedType] = useState<ClosedTypeFilter>('all');
 
   const fetchClosed = useCallback(async () => {
     setClosedLoading(true);
     try {
       const from = closedFrom(closedPeriod);
-      const qs = from ? `&from=${encodeURIComponent(from.toISOString())}` : '';
+      const qs = (from ? `&from=${encodeURIComponent(from.toISOString())}` : '')
+        + (closedType !== 'all' ? `&type=${closedType}` : '');
       const res = await fetch(`/api/orders?status=cleared${qs}`, { cache: 'no-store' });
       const data = await res.json();
       if (res.ok) setClosed((data as any[]).map(mapOrder).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)));
     } finally {
       setClosedLoading(false);
     }
-  }, [closedPeriod]);
+  }, [closedPeriod, closedType]);
 
   useEffect(() => { if (isCounterAuthenticated && activeTab === 'closed') fetchClosed(); }, [activeTab, isCounterAuthenticated, fetchClosed]);
 
@@ -157,6 +168,7 @@ const CounterPage: React.FC = () => {
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       {order.type === 'TAKE_AWAY' && <PackageOpen className="w-4 h-4 text-primary" />}
+                      {order.type === 'RESORT_TAKE_AWAY' && <Palmtree className="w-4 h-4 text-primary" />}
                       {order.type === 'TEA_SNACKS' && <Coffee className="w-4 h-4 text-primary" />}
                       <h3 className="font-semibold text-foreground">{labelFor(order)}</h3>
                       <Badge className="text-xs bg-muted text-muted-foreground">{getTypeLabel(order.type)}</Badge>
@@ -191,6 +203,14 @@ const CounterPage: React.FC = () => {
               </button>
             ))}
             {!closedLoading && <span className="ml-auto text-sm text-muted-foreground self-center">{closed.length} order{closed.length !== 1 ? 's' : ''}</span>}
+          </div>
+          <div className="flex gap-2 flex-wrap">
+            {CLOSED_TYPE_FILTERS.map((t) => (
+              <button key={t.id} onClick={() => setClosedType(t.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${closedType === t.id ? 'bg-primary/10 text-primary border border-primary/30' : 'bg-muted text-muted-foreground border border-transparent'}`}>
+                {t.label}
+              </button>
+            ))}
           </div>
           {closedLoading ? (
             <div className="flex items-center justify-center py-16 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading…</div>

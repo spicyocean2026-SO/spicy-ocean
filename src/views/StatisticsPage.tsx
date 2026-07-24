@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon, Calendar } from 'lucide-react';
+import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon, Calendar, Palmtree } from 'lucide-react';
 import { useRestaurant } from '@/context/RestaurantContext';
 import { useRouter } from 'next/navigation';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, Legend, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -28,6 +28,8 @@ interface PaymentStats {
   averageBill: number;
   discountGiven: number;
   totalDiscountOrders: number;
+  resortOrders: number;
+  resortRevenue: number;
   pendingPayments: number;
   cancelledOrders: number;
   refunds: number;
@@ -320,6 +322,8 @@ const StatisticsPage: React.FC = () => {
                   { label: 'Cash Orders', value: String(payments.cashOrders), icon: Banknote, tone: 'text-foreground' },
                   { label: 'UPI Orders', value: String(payments.upiOrders), icon: Smartphone, tone: 'text-foreground' },
                   { label: 'Discount Given', value: `₹${payments.discountGiven.toFixed(0)}`, icon: Percent, tone: 'text-foreground', sub: `${payments.totalDiscountOrders} orders` },
+                  { label: 'Resort Orders', value: String(payments.resortOrders), icon: Palmtree, tone: 'text-foreground' },
+                  { label: 'Resort Amount', value: `₹${payments.resortRevenue.toFixed(0)}`, icon: Palmtree, tone: 'text-primary' },
                   { label: 'Pending Payments', value: String(payments.pendingPayments), icon: AlertCircle, tone: payments.pendingPayments > 0 ? 'text-warning' : 'text-foreground' },
                 ].map((t, i) => (
                   <motion.div key={t.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}

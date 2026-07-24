@@ -1,7 +1,7 @@
 import mongoose, { Schema, InferSchemaType, Model } from "mongoose";
 
 export const ITEM_STATUSES = ["added", "cooking", "ready", "completed"] as const;
-export const ORDER_TYPES = ["DINE_IN", "TAKE_AWAY", "TEA_SNACKS"] as const;
+export const ORDER_TYPES = ["DINE_IN", "TAKE_AWAY", "TEA_SNACKS", "RESORT_TAKE_AWAY"] as const;
 
 const OrderItemSchema = new Schema(
   {
@@ -73,6 +73,7 @@ const PREFIX: Record<string, string> = {
   DINE_IN: "DIN",
   TAKE_AWAY: "TAKE",
   TEA_SNACKS: "TS",
+  RESORT_TAKE_AWAY: "R",
 };
 
 // Human-readable, collision-resistant order number, e.g. DIN-LR4F-7T.

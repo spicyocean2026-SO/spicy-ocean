@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       paymentStatus: "paid",
       createdAt,
     })
-      .select("items grandTotal discountAmount paymentMethod paidAt createdAt")
+      .select("items grandTotal discountAmount paymentMethod paidAt createdAt type")
       .lean();
 
     let totalRevenue = 0;
@@ -40,6 +40,8 @@ export async function GET(request: Request) {
     let upiOrders = 0;
     let discountGiven = 0;
     let totalDiscountOrders = 0;
+    let resortOrders = 0;
+    let resortRevenue = 0;
     const points: { t: string; revenue: number; method: string }[] = [];
 
     for (const o of settled as any[]) {
@@ -52,6 +54,7 @@ export async function GET(request: Request) {
       if (method === "cash") { cashRevenue += amount; cashOrders += 1; }
       else { upiRevenue += amount; upiOrders += 1; }
       if (discount > 0) { discountGiven += discount; totalDiscountOrders += 1; }
+      if (o.type === "RESORT_TAKE_AWAY") { resortOrders += 1; resortRevenue += amount; }
 
       points.push({ t: new Date(o.paidAt || o.createdAt).toISOString(), revenue: amount, method });
     }
@@ -75,6 +78,8 @@ export async function GET(request: Request) {
       averageBill,
       discountGiven: round2(discountGiven),
       totalDiscountOrders,
+      resortOrders,
+      resortRevenue: round2(resortRevenue),
       pendingPayments,
       cancelledOrders: 0,
       refunds: 0,

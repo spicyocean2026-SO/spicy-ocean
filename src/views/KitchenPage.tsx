@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Printer, ChefHat, PackageOpen, Coffee, CheckCheck, LayoutGrid, ListChecks } from 'lucide-react';
+import { Printer, ChefHat, PackageOpen, Coffee, Palmtree, CheckCheck, LayoutGrid, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 import { useRestaurant, TableOrder } from '@/context/RestaurantContext';
 import OrderCard from '@/components/OrderCard';
@@ -58,7 +58,7 @@ const KitchenPage: React.FC = () => {
     if (w) {
       w.document.write(`<pre style="font-family:monospace;font-size:14px;">
 <strong>Spicy Ocean - Kitchen Order</strong>
-${label} ${order.type === 'TAKE_AWAY' ? '🥡 Take Away' : order.type === 'TEA_SNACKS' ? '☕ Tea & Snacks' : '🍽 Dine-In'}${ticketLabel ? `\n${ticketLabel}` : ''}
+${label} ${order.type === 'TAKE_AWAY' ? '🥡 Take Away' : order.type === 'RESORT_TAKE_AWAY' ? '🏖️ Resort Take Away' : order.type === 'TEA_SNACKS' ? '☕ Tea & Snacks' : '🍽 Dine-In'}${ticketLabel ? `\n${ticketLabel}` : ''}
 ${'─'.repeat(30)}
 ${printContent}
 ${'─'.repeat(30)}
@@ -85,6 +85,7 @@ ${'─'.repeat(30)}
 
   const getTypeInfo = (type: string) => {
     if (type === 'TAKE_AWAY') return { icon: <PackageOpen className="w-4 h-4" />, label: '🥡 Take Away', badgeClass: 'bg-highlight text-highlight-foreground' };
+    if (type === 'RESORT_TAKE_AWAY') return { icon: <Palmtree className="w-4 h-4" />, label: '🏖️ Resort Take Away', badgeClass: 'bg-highlight text-highlight-foreground' };
     if (type === 'TEA_SNACKS') return { icon: <Coffee className="w-4 h-4" />, label: '☕ Tea & Snacks', badgeClass: 'bg-accent text-accent-foreground' };
     return { icon: null, label: '🍽 Dine-In', badgeClass: 'bg-primary-foreground/20 text-primary-foreground' };
   };

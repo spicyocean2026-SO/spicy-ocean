@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { UtensilsCrossed, ChefHat, ReceiptText, Settings, PackageOpen, Coffee, BarChart3, PanelLeft, Wallet, User, LogOut } from 'lucide-react';
+import { UtensilsCrossed, ChefHat, ReceiptText, Settings, PackageOpen, Coffee, BarChart3, PanelLeft, Wallet, User, LogOut, Palmtree } from 'lucide-react';
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
   SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarHeader, SidebarFooter,
@@ -16,6 +16,7 @@ import { useRestaurant } from '@/context/RestaurantContext';
 const mainNav = [
   { path: '/', label: 'Dine-In', icon: UtensilsCrossed },
   { path: '/takeaway', label: 'Take Away', icon: PackageOpen },
+  { path: '/resort-takeaway', label: 'Resort Take Away', icon: Palmtree },
   { path: '/tea-snacks', label: 'Tea & Snacks', icon: Coffee },
   { path: '/kitchen', label: 'Kitchen', icon: ChefHat },
   { path: '/counter', label: 'Counter', icon: ReceiptText },

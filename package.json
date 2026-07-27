@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "seed": "node scripts/seed.mjs",
     "migrate:foodtype": "node scripts/migrate-foodtype.mjs",
+    "migrate:expenses": "node scripts/migrate-expenses-to-daily.mjs",
     "qr": "node scripts/generate-qr.mjs",
     "test": "vitest run",
     "test:watch": "vitest"

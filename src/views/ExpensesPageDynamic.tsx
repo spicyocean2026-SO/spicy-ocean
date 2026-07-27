@@ -1,9 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { motion } from "framer-motion";
 import {
   Wallet,
@@ -53,7 +50,7 @@ import { useUpdateBudget } from "@/hooks/useBudgetActions";
 import { useCategories } from "@/hooks/useCategories";
 import { useSuppliers } from "@/hooks/useSuppliers";
 import { useCreateExpense, useDeleteExpense, useExpenses, useUpdateExpense } from "@/hooks/useExpenses";
-import { expenseCreateSchema, type ExpenseQueryInput } from "@/lib/validators/expense";
+import type { ExpenseCreateRequest, ExpenseQueryInput } from "@/lib/validators/expense";
 import type { ExpenseResponse, ExpenseListResponse } from "@/lib/types/expense";
 import type { BudgetResponse } from "@/lib/types/budget";
 import type { Category } from "@/lib/types/category";
@@ -74,21 +71,20 @@ const CATEGORY_GROUPS = {
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const PIE_COLORS = ["#EA6113", "#F88F22", "#F88931", "#FFE383", "#FFB562", "#C94A0B", "#FFD27A", "#FF7A3D"];
 
-type ExpenseFormValues = z.input<typeof expenseCreateSchema>;
+type ItemRow = {
+  itemName: string;
+  category: string;
+  quantity: number;
+  unit: string;
+  totalCost: number;
+};
 
-const defaultFormValues: ExpenseFormValues = {
-  date: new Date().toISOString().slice(0, 10),
+const emptyItemRow: ItemRow = {
   itemName: "",
   category: "",
-  subcategory: "",
   quantity: 0,
   unit: "Kg",
-  costPerUnit: 0,
-  supplier: "",
-  invoiceNumber: "",
-  paymentMethod: "Cash",
-  status: "paid",
-  notes: "",
+  totalCost: 0,
 };
 
 const ExpensesPage: React.FC = () => {
@@ -103,16 +99,21 @@ const ExpensesPage: React.FC = () => {
   const [selectedExpense, setSelectedExpense] = useState<ExpenseResponse | null>(null);
   const [viewingExpense, setViewingExpense] = useState<ExpenseResponse | null>(null);
   const [budgetValue, setBudgetValue] = useState<number>(0);
+  const [saving, setSaving] = useState(false);
+
+  // Shared fields for the whole batch — one date/supplier/invoice can cover multiple line items
+  const [batchDate, setBatchDate] = useState(new Date().toISOString().slice(0, 10));
+  const [batchSupplier, setBatchSupplier] = useState("");
+  const [batchInvoiceNumber, setBatchInvoiceNumber] = useState("");
+  const [batchPaymentMethod, setBatchPaymentMethod] = useState<typeof PAYMENT_METHODS[number]>("Cash");
+  const [batchStatus, setBatchStatus] = useState<"paid" | "pending">("paid");
+  const [batchNotes, setBatchNotes] = useState("");
+  const [items, setItems] = useState<ItemRow[]>([emptyItemRow]);
 
   const budgetQuery = useBudget();
   const budgetActions = useUpdateBudget();
   const categoriesQuery = useCategories();
   const suppliersQuery = useSuppliers();
-
-  const form = useForm<ExpenseFormValues>({
-    resolver: zodResolver(expenseCreateSchema),
-    defaultValues: defaultFormValues,
-  });
 
   const filters = useMemo<ExpenseQueryInput>(
     () => ({
@@ -143,64 +144,91 @@ const ExpensesPage: React.FC = () => {
     }
   }, [budgetData]);
 
-  useEffect(() => {
-    if (selectedExpense) {
-      form.reset({
-        date: selectedExpense.date.slice(0, 10),
-        itemName: selectedExpense.itemName,
-        category: selectedExpense.category?.id ?? "",
-        subcategory: selectedExpense.subcategory ?? "",
-        quantity: selectedExpense.quantity,
-        unit: selectedExpense.unit,
-        costPerUnit: selectedExpense.costPerUnit,
-        supplier: selectedExpense.supplier?.id ?? "",
-        invoiceNumber: selectedExpense.invoiceNumber,
-        paymentMethod: selectedExpense.paymentMethod as typeof PAYMENT_METHODS[number],
-        status: selectedExpense.status,
-        notes: selectedExpense.notes,
-      });
-    }
-  }, [selectedExpense, form]);
+  const makeEmptyItem = (): ItemRow => ({
+    ...emptyItemRow,
+    category: categoriesQuery.data?.[0]?._id ?? "",
+  });
 
   const openAdd = () => {
     setSelectedExpense(null);
-    const firstCategory = categoriesQuery.data?.[0]?._id ?? "";
-    const firstSupplier = suppliersQuery.data?.[0]?._id ?? "";
-    form.reset({
-      ...defaultFormValues,
-      category: firstCategory,
-      supplier: firstSupplier,
-    });
+    setBatchDate(new Date().toISOString().slice(0, 10));
+    setBatchSupplier(suppliersQuery.data?.[0]?._id ?? "");
+    setBatchInvoiceNumber("");
+    setBatchPaymentMethod("Cash");
+    setBatchStatus("paid");
+    setBatchNotes("");
+    setItems([makeEmptyItem()]);
     setFormOpen(true);
   };
 
   const openEdit = (expense: ExpenseResponse) => {
     setSelectedExpense(expense);
     setViewingExpense(null);
+    setBatchDate(expense.date.slice(0, 10));
+    setBatchSupplier(expense.supplier?.id ?? "");
+    setBatchInvoiceNumber(expense.invoiceNumber);
+    setBatchPaymentMethod(expense.paymentMethod as typeof PAYMENT_METHODS[number]);
+    setBatchStatus(expense.status);
+    setBatchNotes(expense.notes);
+    setItems([{
+      itemName: expense.itemName,
+      category: expense.category?.id ?? "",
+      quantity: expense.quantity,
+      unit: expense.unit,
+      totalCost: expense.totalCost,
+    }]);
     setFormOpen(true);
   };
 
-  const transformValues = (values: ExpenseFormValues) => ({
-    ...values,
-    // send date as string (YYYY-MM-DD) so server-side zod schema can parse/transform it
-    date: values.date,
-  });
+  const closeForm = () => {
+    setFormOpen(false);
+    setSelectedExpense(null);
+  };
 
-  const handleSave = async (values: ExpenseFormValues) => {
+  const addItemRow = () => setItems((prev) => [...prev, makeEmptyItem()]);
+  const removeItemRow = (index: number) => setItems((prev) => prev.filter((_, i) => i !== index));
+  const updateItemRow = (index: number, patch: Partial<ItemRow>) =>
+    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+
+  const grandTotal = items.reduce((sum, item) => sum + item.totalCost, 0);
+
+  const handleSaveBatch = async () => {
+    if (!batchSupplier) { toast.error("Supplier is required"); return; }
+    if (items.some((item) => !item.itemName.trim())) { toast.error("Every item needs a name"); return; }
+    if (items.some((item) => !item.category)) { toast.error("Every item needs a category"); return; }
+    if (items.some((item) => item.quantity <= 0)) { toast.error("Quantity must be greater than 0"); return; }
+    if (items.some((item) => item.totalCost < 0)) { toast.error("Total cost cannot be negative"); return; }
+
+    setSaving(true);
     try {
-      const payload = transformValues(values);
-      if (selectedExpense) {
-        await updateExpense.mutateAsync({ id: selectedExpense.id, payload });
-        toast.success("Expense updated");
-      } else {
-        await createExpense.mutateAsync(payload);
-        toast.success("Expense added");
-      }
-      setFormOpen(false);
-      setSelectedExpense(null);
-      form.reset(defaultFormValues);
+      await Promise.all(
+        items.map((item, index) => {
+          const payload: ExpenseCreateRequest = {
+            date: batchDate,
+            itemName: item.itemName,
+            category: item.category,
+            subcategory: "",
+            quantity: item.quantity,
+            unit: item.unit,
+            costPerUnit: item.quantity > 0 ? item.totalCost / item.quantity : item.totalCost,
+            supplier: batchSupplier,
+            invoiceNumber: batchInvoiceNumber,
+            paymentMethod: batchPaymentMethod,
+            status: batchStatus,
+            notes: batchNotes,
+          };
+          if (index === 0 && selectedExpense) {
+            return updateExpense.mutateAsync({ id: selectedExpense.id, payload });
+          }
+          return createExpense.mutateAsync(payload);
+        })
+      );
+      toast.success(selectedExpense ? "Expense updated" : `${items.length} item${items.length > 1 ? "s" : ""} added`);
+      closeForm();
     } catch {
       toast.error("Unable to save expense.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -218,6 +246,21 @@ const ExpensesPage: React.FC = () => {
   const summary = data?.summary;
   const tableItems = data?.items ?? [];
   const totalPages = data?.meta?.totalPages ?? 1;
+
+  // All items entered for the same date share one underlying document (batchId) —
+  // group rows by that instead of guessing from date/invoice/supplier.
+  const rowGroupKey = (item: ExpenseResponse) => item.batchId;
+
+  const groupTotals = useMemo(() => {
+    const map: Record<string, { count: number; total: number }> = {};
+    tableItems.forEach((item) => {
+      const key = rowGroupKey(item);
+      if (!map[key]) map[key] = { count: 0, total: 0 };
+      map[key].count += 1;
+      map[key].total += item.totalCost;
+    });
+    return map;
+  }, [tableItems]);
 
   useEffect(() => {
     if (page > totalPages) {
@@ -472,30 +515,48 @@ const ExpensesPage: React.FC = () => {
                   <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">Loading expenses…</td></tr>
                 ) : tableItems.length === 0 ? (
                   <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">No expenses found</td></tr>
-                ) : tableItems.map((item) => (
-                  <tr key={item.id} className="border-t border-border/40 hover:bg-muted/30 transition-colors">
-                    <td className="p-3 whitespace-nowrap">{new Date(item.date).toLocaleDateString()}</td>
-                    <td className="p-3 font-medium">{item.itemName}</td>
-                    <td className="p-3"><Badge variant="secondary" className="text-[10px]">{item.category?.name ?? "—"}</Badge></td>
-                    <td className="p-3 text-right">{item.quantity}</td>
-                    <td className="p-3">{item.unit}</td>
-                    <td className="p-3 text-right">{inr(item.costPerUnit)}</td>
-                    <td className="p-3 text-right font-semibold text-primary">{inr(item.totalCost)}</td>
-                    <td className="p-3">{item.supplier?.supplierName ?? "—"}</td>
-                    <td className="p-3 text-center">
-                      <Badge variant={item.status === "paid" ? "default" : "outline"} className={item.status === "paid" ? "bg-green-500/15 text-green-700 hover:bg-green-500/20 border-0" : "border-amber-400 text-amber-700"}>
-                        {item.status}
-                      </Badge>
-                    </td>
-                    <td className="p-3">
-                      <div className="flex items-center justify-center gap-1">
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setViewingExpense(item)}><Eye className="h-3.5 w-3.5" /></Button>
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(item)}><Pencil className="h-3.5 w-3.5" /></Button>
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => handleDeleteExpense(item)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                ) : tableItems.map((item, index) => {
+                  const key = rowGroupKey(item);
+                  const isFirstOfGroup = index === 0 || rowGroupKey(tableItems[index - 1]) !== key;
+                  const isLastOfGroup = index === tableItems.length - 1 || rowGroupKey(tableItems[index + 1]) !== key;
+                  const group = groupTotals[key];
+                  const isBatch = group.count > 1;
+                  return (
+                    <React.Fragment key={item.id}>
+                      <tr className={`border-t border-border/40 hover:bg-muted/30 transition-colors ${isBatch ? "border-l-2 border-l-primary/50 bg-primary/[0.03]" : ""}`}>
+                        <td className="p-3 whitespace-nowrap">{isFirstOfGroup ? new Date(item.date).toLocaleDateString() : ""}</td>
+                        <td className="p-3 font-medium">{item.itemName}</td>
+                        <td className="p-3"><Badge variant="secondary" className="text-[10px]">{item.category?.name ?? "—"}</Badge></td>
+                        <td className="p-3 text-right">{item.quantity}</td>
+                        <td className="p-3">{item.unit}</td>
+                        <td className="p-3 text-right">{inr(item.costPerUnit)}</td>
+                        <td className="p-3 text-right font-semibold text-primary">{inr(item.totalCost)}</td>
+                        <td className="p-3">{isFirstOfGroup ? (item.supplier?.supplierName ?? "—") : ""}</td>
+                        <td className="p-3 text-center">
+                          <Badge variant={item.status === "paid" ? "default" : "outline"} className={item.status === "paid" ? "bg-green-500/15 text-green-700 hover:bg-green-500/20 border-0" : "border-amber-400 text-amber-700"}>
+                            {item.status}
+                          </Badge>
+                        </td>
+                        <td className="p-3">
+                          <div className="flex items-center justify-center gap-1">
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setViewingExpense(item)}><Eye className="h-3.5 w-3.5" /></Button>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(item)}><Pencil className="h-3.5 w-3.5" /></Button>
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => handleDeleteExpense(item)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isBatch && isLastOfGroup && (
+                        <tr className="border-l-2 border-l-primary/50 bg-primary/[0.06]">
+                          <td colSpan={6} className="p-2 text-right text-xs font-semibold text-muted-foreground">
+                            Batch Total ({group.count} items)
+                          </td>
+                          <td className="p-2 text-right text-sm font-bold text-primary">{inr(group.total)}</td>
+                          <td colSpan={2}></td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -511,61 +572,122 @@ const ExpensesPage: React.FC = () => {
       </Card>
 
       {/* Expense Form Dialog */}
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-w-2xl">
+      <Dialog open={formOpen} onOpenChange={(open) => { if (!open) closeForm(); }}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{selectedExpense ? "Edit Expense" : "Add Expense"}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={form.handleSubmit(handleSave)} className="grid grid-cols-2 gap-4">
-            <div className="col-span-1">
-              <Label>Date</Label>
-              <Input type="date" {...form.register("date")} />
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div>
+                <Label>Date</Label>
+                <Input type="date" value={batchDate} onChange={(e) => setBatchDate(e.target.value)} />
+              </div>
+              {/* <div>
+                <Label>Supplier</Label>
+                <select value={batchSupplier} onChange={(e) => setBatchSupplier(e.target.value)} className="w-full h-10 rounded-md border px-3 py-2 text-sm">
+                  <option value="">Select supplier</option>
+                  {navSuppliers.map((s) => (
+                    <option key={s._id} value={s._id}>{s.supplierName}</option>
+                  ))}
+                </select>
+              </div> */}
+              <div>
+                <Label>Payment Method</Label>
+                <select value={batchPaymentMethod} onChange={(e) => setBatchPaymentMethod(e.target.value as typeof PAYMENT_METHODS[number])} className="w-full h-10 rounded-md border px-3 py-2 text-sm">
+                  {PAYMENT_METHODS.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <Label>Status</Label>
+                <select value={batchStatus} onChange={(e) => setBatchStatus(e.target.value as "paid" | "pending")} className="w-full h-10 rounded-md border px-3 py-2 text-sm">
+                  <option value="paid">Paid</option>
+                  <option value="pending">Pending</option>
+                </select>
+              </div>
+              <div className="col-span-2">
+                <Label>Invoice #</Label>
+                <Input value={batchInvoiceNumber} onChange={(e) => setBatchInvoiceNumber(e.target.value)} placeholder="INV-1234" />
+              </div>
+              <div className="col-span-2">
+                <Label>Notes</Label>
+                <Textarea value={batchNotes} onChange={(e) => setBatchNotes(e.target.value)} rows={1} placeholder="Optional notes…" />
+              </div>
             </div>
-            <div className="col-span-1">
-              <Label>Item</Label>
-              <Input {...form.register("itemName")} />
+
+            <div className="border-t pt-4">
+              <div className="flex items-center justify-between mb-3">
+                <h4 className="text-sm font-semibold text-primary">Items</h4>
+                <Button type="button" variant="outline" size="sm" onClick={addItemRow}>
+                  <Plus className="h-3.5 w-3.5 mr-1" />Add Item
+                </Button>
+              </div>
+              <div className="overflow-x-auto rounded-lg border border-border/60">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+                    <tr>
+                      <th className="text-left p-2">Item *</th>
+                      <th className="text-left p-2">Category *</th>
+                      <th className="text-right p-2 w-24">Qty *</th>
+                      <th className="text-left p-2 w-24">Unit</th>
+                      <th className="text-right p-2 w-28">Total Cost *</th>
+                      <th className="p-2 w-10"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item, index) => (
+                      <tr key={index} className="border-t border-border/40">
+                        <td className="p-2">
+                          <Input value={item.itemName} onChange={(e) => updateItemRow(index, { itemName: e.target.value })} placeholder="e.g. Chicken" />
+                        </td>
+                        <td className="p-2">
+                          <select value={item.category} onChange={(e) => updateItemRow(index, { category: e.target.value })} className="w-full h-10 rounded-md border px-2 py-2 text-sm">
+                            <option value="">Select</option>
+                            {navCategories.map((c) => (
+                              <option key={c._id} value={c._id}>{c.name}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-2">
+                          <Input type="number" step="any" value={item.quantity || ""} onChange={(e) => updateItemRow(index, { quantity: parseFloat(e.target.value) || 0 })} className="text-right" />
+                        </td>
+                        <td className="p-2">
+                          <select value={item.unit} onChange={(e) => updateItemRow(index, { unit: e.target.value })} className="w-full h-10 rounded-md border px-2 py-2 text-sm">
+                            {UNITS.map((u) => (
+                              <option key={u} value={u}>{u}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-2">
+                          <Input type="number" step="any" value={item.totalCost || ""} onChange={(e) => updateItemRow(index, { totalCost: parseFloat(e.target.value) || 0 })} className="text-right font-semibold text-primary" />
+                        </td>
+                        <td className="p-2 text-center">
+                          {items.length > 1 && (
+                            <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => removeItemRow(index)}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="col-span-1">
-              <Label>Category</Label>
-              <select {...form.register("category")} className="w-full rounded-md border px-3 py-2">
-                {navCategories.map((c) => (
-                  <option key={c._id} value={c._id}>{c.name}</option>
-                ))}
-              </select>
+
+            <div className="flex items-center justify-end gap-3 border-t pt-3">
+              <span className="text-sm text-muted-foreground">Grand Total</span>
+              <span className="text-xl font-bold text-primary">{inr(grandTotal)}</span>
             </div>
-            <div className="col-span-1">
-              <Label>Supplier</Label>
-              <select {...form.register("supplier")} className="w-full rounded-md border px-3 py-2">
-                {navSuppliers.map((s) => (
-                  <option key={s._id} value={s._id}>{s.supplierName}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <Label>Quantity</Label>
-              <Input type="number" step="any" {...form.register("quantity", { valueAsNumber: true })} />
-            </div>
-            <div>
-              <Label>Unit</Label>
-              <Input {...form.register("unit")} />
-            </div>
-            <div>
-              <Label>Cost / Unit</Label>
-              <Input type="number" step="any" {...form.register("costPerUnit", { valueAsNumber: true })} />
-            </div>
-            <div>
-              <Label>Invoice #</Label>
-              <Input {...form.register("invoiceNumber")} />
-            </div>
-            <div className="col-span-2">
-              <Label>Notes</Label>
-              <Textarea {...form.register("notes")} />
-            </div>
-            <DialogFooter className="col-span-2">
-              <Button variant="outline" onClick={() => { setFormOpen(false); setSelectedExpense(null); form.reset(defaultFormValues); }}>Cancel</Button>
-              <Button type="submit" className="ml-2">Save</Button>
-            </DialogFooter>
-          </form>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={closeForm}>Cancel</Button>
+            <Button onClick={handleSaveBatch} disabled={saving} className="ml-2 gradient-primary text-primary-foreground">
+              {saving ? "Saving…" : selectedExpense ? "Update Expense" : `Save ${items.length > 1 ? `${items.length} Items` : "Expense"}`}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

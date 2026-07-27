@@ -10,6 +10,8 @@ export type SupplierOption = {
 
 export type ExpenseResponse = {
   id: string;
+  /** id of the shared per-date document this item belongs to — items sharing a batchId were saved together */
+  batchId: string;
   date: string;
   itemName: string;
   category: CategoryOption | null;

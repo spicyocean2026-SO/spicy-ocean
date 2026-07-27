@@ -33,7 +33,7 @@ export async function updateCategory(id: string, data: CategoryPayload) {
 
 export async function deleteCategory(id: string) {
   await connectDB();
-  const linked = await Expense.exists({ category: id, deletedAt: null });
+  const linked = await Expense.exists({ items: { $elemMatch: { category: id, deletedAt: null } } });
   if (linked) {
     throw new Error("Category is still used by expenses and cannot be removed.");
   }

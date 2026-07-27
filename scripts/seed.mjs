@@ -54,9 +54,10 @@ const SupplierSchema = new mongoose.Schema(
   { supplierName: { type: String, required: true, trim: true }, phone: String, email: String, address: String, GST: String, status: { type: String, enum: ["active", "inactive"], default: "active" } },
   { timestamps: true }
 );
-const ExpenseSchema = new mongoose.Schema(
+// Mirrors the nested src/models/Expense.ts shape: one document per calendar day,
+// holding an `items` array (each item = one purchased line).
+const ExpenseItemSchema = new mongoose.Schema(
   {
-    date: { type: Date, required: true },
     itemName: { type: String, required: true, trim: true },
     category: { type: mongoose.Schema.Types.ObjectId, ref: "Category", required: true },
     subcategory: { type: String, default: "" },
@@ -69,6 +70,15 @@ const ExpenseSchema = new mongoose.Schema(
     paymentMethod: { type: String, default: "Cash" },
     status: { type: String, enum: ["paid", "pending"], default: "paid" },
     notes: { type: String, default: "" },
+    deletedAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+const ExpenseSchema = new mongoose.Schema(
+  {
+    date: { type: Date, required: true, unique: true },
+    totalCost: { type: Number, required: true, min: 0, default: 0 },
+    items: { type: [ExpenseItemSchema], default: [] },
   },
   { timestamps: true }
 );
@@ -148,10 +158,11 @@ async function main() {
   }
   console.log(`✓ Seeded ${createdSuppliers.length} suppliers`);
 
-  // Seed sample expenses referencing the created category and supplier ids
-  const sampleExpenses = [
+  // Seed sample expense items, all pushed into today's single day-document
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const sampleItems = [
     {
-      date: new Date(),
       itemName: "Tomatoes",
       category: createdCategories[0]._id,
       quantity: 10,
@@ -164,7 +175,6 @@ async function main() {
       status: "paid",
     },
     {
-      date: new Date(),
       itemName: "Milk",
       category: createdCategories[2]._id,
       quantity: 20,
@@ -178,10 +188,17 @@ async function main() {
     },
   ];
 
-  for (const e of sampleExpenses) {
-    await Expense.findOneAndUpdate({ invoiceNumber: e.invoiceNumber }, { $set: e }, { upsert: true, new: true });
+  let expenseDay = await Expense.findOne({ date: today });
+  if (!expenseDay) {
+    expenseDay = new Expense({ date: today, totalCost: 0, items: [] });
   }
-  console.log(`✓ Seeded ${sampleExpenses.length} expenses`);
+  for (const item of sampleItems) {
+    const alreadySeeded = expenseDay.items.some((existing) => existing.invoiceNumber === item.invoiceNumber);
+    if (!alreadySeeded) expenseDay.items.push(item);
+  }
+  expenseDay.totalCost = expenseDay.items.reduce((sum, item) => sum + (item.totalCost || 0), 0);
+  await expenseDay.save();
+  console.log(`✓ Seeded ${sampleItems.length} expense items into ${today.toISOString().slice(0, 10)}'s document`);
 
   await mongoose.disconnect();
   console.log("Done.");

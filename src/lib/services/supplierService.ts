@@ -27,7 +27,7 @@ export async function updateSupplier(id: string, data: Partial<SupplierInput>) {
 
 export async function deleteSupplier(id: string) {
   await connectDB();
-  const linked = await Expense.exists({ supplier: id, deletedAt: null });
+  const linked = await Expense.exists({ items: { $elemMatch: { supplier: id, deletedAt: null } } });
   if (linked) {
     throw new Error("Supplier is still used by expenses and cannot be removed.");
   }

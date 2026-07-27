@@ -1,70 +1,101 @@
 import mongoose from "mongoose";
 import { Expense } from "@/models/Expense";
-import { Category } from "@/models/Category";
-import { Supplier } from "@/models/Supplier";
 import { connectDB } from "@/lib/mongodb";
-import { ExpenseCreateInput, ExpenseQueryInput, ExpenseUpdateInput } from "@/lib/validators/expense";
+import { ExpenseCreateInput, ExpenseQueryInput } from "@/lib/validators/expense";
 import { Budget } from "@/models/Budget";
-import { getMonthlyExpenseTotal, syncBudgetForMonth } from "@/lib/services/budgetService";
+import { syncBudgetForMonth } from "@/lib/services/budgetService";
 
 function objectId(value: string) {
   return mongoose.Types.ObjectId.isValid(value) ? new mongoose.Types.ObjectId(value) : null;
 }
 
-function toExpenseResponse(doc: any) {
+function normalizeToDayStart(date: Date) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function recomputeParentTotal(parent: any) {
+  parent.totalCost = parent.items
+    .filter((item: any) => !item.deletedAt)
+    .reduce((sum: number, item: any) => sum + (item.totalCost || 0), 0);
+}
+
+function toExpenseResponse(parentDate: Date, parentId: string, item: any, categoryDoc: any, supplierDoc: any) {
   return {
-    id: String(doc._id),
-    date: doc.date,
-    itemName: doc.itemName,
-    category: doc.categoryDoc ? { id: String(doc.categoryDoc._id), name: doc.categoryDoc.name } : null,
-    subcategory: doc.subcategory,
-    quantity: doc.quantity,
-    unit: doc.unit,
-    costPerUnit: doc.costPerUnit,
-    totalCost: doc.totalCost,
-    supplier: doc.supplierDoc ? { id: String(doc.supplierDoc._id), supplierName: doc.supplierDoc.supplierName } : null,
-    invoiceNumber: doc.invoiceNumber,
-    paymentMethod: doc.paymentMethod,
-    status: doc.status,
-    notes: doc.notes,
-    createdAt: doc.createdAt,
-    updatedAt: doc.updatedAt,
+    id: String(item._id),
+    batchId: parentId,
+    date: parentDate,
+    itemName: item.itemName,
+    category: categoryDoc ? { id: String(categoryDoc._id), name: categoryDoc.name } : null,
+    subcategory: item.subcategory,
+    quantity: item.quantity,
+    unit: item.unit,
+    costPerUnit: item.costPerUnit,
+    totalCost: item.totalCost,
+    supplier: supplierDoc ? { id: String(supplierDoc._id), supplierName: supplierDoc.supplierName } : null,
+    invoiceNumber: item.invoiceNumber,
+    paymentMethod: item.paymentMethod,
+    status: item.status,
+    notes: item.notes,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+}
+
+function buildNewItem(data: ExpenseCreateInput, userId?: string) {
+  return {
+    itemName: data.itemName,
+    category: new mongoose.Types.ObjectId(data.category),
+    subcategory: data.subcategory,
+    quantity: data.quantity,
+    unit: data.unit,
+    costPerUnit: data.costPerUnit,
+    totalCost: data.quantity * data.costPerUnit,
+    supplier: new mongoose.Types.ObjectId(data.supplier),
+    invoiceNumber: data.invoiceNumber,
+    paymentMethod: data.paymentMethod,
+    status: data.status,
+    notes: data.notes,
+    createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
+    updatedBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
+    deletedAt: null,
   };
 }
 
 export async function fetchExpenses(params: ExpenseQueryInput) {
   await connectDB();
 
-  const match: Record<string, any> = { deletedAt: null };
-  if (params.category) {
-    const id = objectId(params.category);
-    if (id) match.category = id;
-  }
-  if (params.supplier) {
-    const id = objectId(params.supplier);
-    if (id) match.supplier = id;
-  }
-  if (params.status) {
-    match.status = params.status;
-  }
+  const dateMatch: Record<string, any> = {};
   if (params.dateFrom || params.dateTo) {
-    match.date = {};
+    dateMatch.date = {};
     if (params.dateFrom) {
       const from = new Date(params.dateFrom);
-      if (!Number.isNaN(from.getTime())) match.date.$gte = from;
+      if (!Number.isNaN(from.getTime())) dateMatch.date.$gte = from;
     }
     if (params.dateTo) {
       const to = new Date(params.dateTo);
-      if (!Number.isNaN(to.getTime())) match.date.$lte = new Date(to.setHours(23, 59, 59, 999));
+      if (!Number.isNaN(to.getTime())) dateMatch.date.$lte = new Date(to.setHours(23, 59, 59, 999));
     }
+  }
+
+  const itemMatch: Record<string, any> = { "items.deletedAt": null };
+  if (params.category) {
+    const id = objectId(params.category);
+    if (id) itemMatch["items.category"] = id;
+  }
+  if (params.supplier) {
+    const id = objectId(params.supplier);
+    if (id) itemMatch["items.supplier"] = id;
+  }
+  if (params.status) {
+    itemMatch["items.status"] = params.status;
   }
 
   const searchMatch: Record<string, any> | null = params.search
     ? {
         $or: [
-          { itemName: { $regex: params.search, $options: "i" } },
-          { invoiceNumber: { $regex: params.search, $options: "i" } },
-          { notes: { $regex: params.search, $options: "i" } },
+          { "items.itemName": { $regex: params.search, $options: "i" } },
+          { "items.invoiceNumber": { $regex: params.search, $options: "i" } },
+          { "items.notes": { $regex: params.search, $options: "i" } },
           { "categoryDoc.name": { $regex: params.search, $options: "i" } },
           { "supplierDoc.supplierName": { $regex: params.search, $options: "i" } },
         ],
@@ -72,15 +103,23 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
     : null;
 
   const sortDirection = params.sortOrder === "asc" ? 1 : -1;
-  const allowedSort = ["date", "itemName", "quantity", "costPerUnit", "totalCost"] as const;
-  const sortBy = allowedSort.includes(params.sortBy) ? params.sortBy : "date";
+  const sortFieldMap: Record<string, string> = {
+    date: "date",
+    itemName: "items.itemName",
+    quantity: "items.quantity",
+    costPerUnit: "items.costPerUnit",
+    totalCost: "items.totalCost",
+  };
+  const sortField = sortFieldMap[params.sortBy] ?? "date";
 
-  const pipeline: any[] = [{ $match: match }];
-  pipeline.push(
+  const pipeline: any[] = [
+    { $match: dateMatch },
+    { $unwind: "$items" },
+    { $match: itemMatch },
     {
       $lookup: {
         from: "categories",
-        localField: "category",
+        localField: "items.category",
         foreignField: "_id",
         as: "categoryDoc",
       },
@@ -88,7 +127,7 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
     {
       $lookup: {
         from: "suppliers",
-        localField: "supplier",
+        localField: "items.supplier",
         foreignField: "_id",
         as: "supplierDoc",
       },
@@ -98,18 +137,18 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
         categoryDoc: { $arrayElemAt: ["$categoryDoc", 0] },
         supplierDoc: { $arrayElemAt: ["$supplierDoc", 0] },
       },
-    }
-  );
+    },
+  ];
   if (searchMatch) pipeline.push({ $match: searchMatch });
 
   const facetPipeline = [
     {
       $facet: {
         data: [
-          { $sort: { [sortBy]: sortDirection, _id: -1 } },
+          { $sort: { [sortField]: sortDirection, "items._id": -1 } },
           { $skip: (params.page - 1) * params.limit },
           { $limit: params.limit },
-          { $project: { categoryDoc: 1, supplierDoc: 1, itemName: 1, subcategory: 1, date: 1, quantity: 1, unit: 1, costPerUnit: 1, totalCost: 1, invoiceNumber: 1, paymentMethod: 1, status: 1, notes: 1, createdAt: 1, updatedAt: 1 } },
+          { $project: { _id: 1, date: 1, items: 1, categoryDoc: 1, supplierDoc: 1 } },
         ],
         totalCount: [{ $count: "count" }],
       },
@@ -120,7 +159,9 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
   const data = result[0]?.data ?? [];
   const totalCount = result[0]?.totalCount?.[0]?.count ?? 0;
 
-  const items = data.map(toExpenseResponse);
+  const items = data.map((doc: any) =>
+    toExpenseResponse(doc.date, String(doc._id), doc.items, doc.categoryDoc, doc.supplierDoc)
+  );
   const summary = await buildExpenseSummary();
   return {
     items,
@@ -134,15 +175,18 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
   };
 }
 
-export async function fetchExpenseById(id: string) {
+export async function fetchExpenseById(itemId: string) {
   await connectDB();
-  if (!mongoose.Types.ObjectId.isValid(id)) return null;
-  const doc = await Expense.aggregate([
-    { $match: { _id: new mongoose.Types.ObjectId(id), deletedAt: null } },
+  if (!mongoose.Types.ObjectId.isValid(itemId)) return null;
+  const itemObjectId = new mongoose.Types.ObjectId(itemId);
+  const result = await Expense.aggregate([
+    { $match: { "items._id": itemObjectId } },
+    { $unwind: "$items" },
+    { $match: { "items._id": itemObjectId } },
     {
       $lookup: {
         from: "categories",
-        localField: "category",
+        localField: "items.category",
         foreignField: "_id",
         as: "categoryDoc",
       },
@@ -150,7 +194,7 @@ export async function fetchExpenseById(id: string) {
     {
       $lookup: {
         from: "suppliers",
-        localField: "supplier",
+        localField: "items.supplier",
         foreignField: "_id",
         as: "supplierDoc",
       },
@@ -162,12 +206,13 @@ export async function fetchExpenseById(id: string) {
       },
     },
   ]);
-  return doc[0] ? toExpenseResponse(doc[0]) : null;
+  const doc = result[0];
+  if (!doc) return null;
+  return toExpenseResponse(doc.date, String(doc._id), doc.items, doc.categoryDoc, doc.supplierDoc);
 }
 
 export async function createExpense(data: ExpenseCreateInput, userId?: string) {
   await connectDB();
-  // Validate date and ids early for clearer errors
   if (!(data.date instanceof Date) || Number.isNaN(data.date.getTime())) {
     throw new Error("Invalid date provided for expense");
   }
@@ -178,56 +223,97 @@ export async function createExpense(data: ExpenseCreateInput, userId?: string) {
     throw new Error("Invalid supplier id");
   }
 
-  const expense = await Expense.create({
-    ...data,
-    category: new mongoose.Types.ObjectId(data.category),
-    supplier: new mongoose.Types.ObjectId(data.supplier),
-    createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-    updatedBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-    deletedAt: null,
-  });
+  const day = normalizeToDayStart(data.date);
+  let parent = await Expense.findOne({ date: day });
+  if (!parent) {
+    parent = new Expense({ date: day, totalCost: 0, items: [] });
+  }
+
+  parent.items.push(buildNewItem(data, userId) as any);
+  recomputeParentTotal(parent);
+  await parent.save();
+
+  const newItem = parent.items[parent.items.length - 1];
   try {
-    await syncBudgetForMonth(data.date.getUTCFullYear(), data.date.getUTCMonth() + 1);
+    await syncBudgetForMonth(day.getUTCFullYear(), day.getUTCMonth() + 1);
   } catch (err) {
     console.error("syncBudgetForMonth failed:", err instanceof Error ? err.message : err);
   }
-  return fetchExpenseById(String(expense._id));
+  return fetchExpenseById(String(newItem._id));
 }
 
-export async function updateExpense(id: string, data: ExpenseUpdateInput, userId?: string) {
+export async function updateExpense(id: string, data: ExpenseCreateInput, userId?: string) {
   await connectDB();
-  const existing = await Expense.findOne({ _id: id, deletedAt: null });
-  if (!existing) return null;
-  const originalDate = existing.date;
-  existing.set({
-    date: data.date,
-    itemName: data.itemName,
-    category: new mongoose.Types.ObjectId(data.category),
-    subcategory: data.subcategory,
-    quantity: data.quantity,
-    unit: data.unit,
-    costPerUnit: data.costPerUnit,
-    supplier: new mongoose.Types.ObjectId(data.supplier),
-    invoiceNumber: data.invoiceNumber,
-    paymentMethod: data.paymentMethod,
-    status: data.status,
-    notes: data.notes,
-    updatedBy: userId ? new mongoose.Types.ObjectId(userId) : existing.updatedBy,
-  });
-  await existing.save();
-  await syncBudgetForMonth(originalDate.getUTCFullYear(), originalDate.getUTCMonth() + 1);
-  await syncBudgetForMonth(data.date.getUTCFullYear(), data.date.getUTCMonth() + 1);
-  return fetchExpenseById(id);
+  if (!mongoose.Types.ObjectId.isValid(id)) return null;
+  const itemObjectId = new mongoose.Types.ObjectId(id);
+  const parent = await Expense.findOne({ "items._id": itemObjectId });
+  if (!parent) return null;
+  const item = parent.items.id(itemObjectId);
+  if (!item) return null;
+
+  const newDay = normalizeToDayStart(data.date);
+  const sameDay = newDay.getTime() === parent.date.getTime();
+
+  if (sameDay) {
+    item.set({
+      itemName: data.itemName,
+      category: new mongoose.Types.ObjectId(data.category),
+      subcategory: data.subcategory,
+      quantity: data.quantity,
+      unit: data.unit,
+      costPerUnit: data.costPerUnit,
+      totalCost: data.quantity * data.costPerUnit,
+      supplier: new mongoose.Types.ObjectId(data.supplier),
+      invoiceNumber: data.invoiceNumber,
+      paymentMethod: data.paymentMethod,
+      status: data.status,
+      notes: data.notes,
+      updatedBy: userId ? new mongoose.Types.ObjectId(userId) : item.updatedBy,
+    });
+    recomputeParentTotal(parent);
+    await parent.save();
+    await syncBudgetForMonth(newDay.getUTCFullYear(), newDay.getUTCMonth() + 1);
+    return fetchExpenseById(id);
+  }
+
+  // Date moved to a different day — relocate the item into that day's document.
+  const oldDay = parent.date;
+  const createdBy = item.createdBy;
+  parent.items.pull(itemObjectId);
+  recomputeParentTotal(parent);
+  await parent.save();
+
+  let target = await Expense.findOne({ date: newDay });
+  if (!target) {
+    target = new Expense({ date: newDay, totalCost: 0, items: [] });
+  }
+  target.items.push({
+    ...buildNewItem(data, userId),
+    createdBy: createdBy ?? (userId ? new mongoose.Types.ObjectId(userId) : undefined),
+  } as any);
+  recomputeParentTotal(target);
+  await target.save();
+
+  const newItem = target.items[target.items.length - 1];
+  await syncBudgetForMonth(oldDay.getUTCFullYear(), oldDay.getUTCMonth() + 1);
+  await syncBudgetForMonth(newDay.getUTCFullYear(), newDay.getUTCMonth() + 1);
+  return fetchExpenseById(String(newItem._id));
 }
 
 export async function softDeleteExpense(id: string, userId?: string) {
   await connectDB();
-  const existing = await Expense.findOne({ _id: id, deletedAt: null });
-  if (!existing) return null;
-  existing.deletedAt = new Date();
-  existing.updatedBy = userId ? new mongoose.Types.ObjectId(userId) : existing.updatedBy;
-  await existing.save();
-  await syncBudgetForMonth(existing.date.getUTCFullYear(), existing.date.getUTCMonth() + 1);
+  if (!mongoose.Types.ObjectId.isValid(id)) return null;
+  const itemObjectId = new mongoose.Types.ObjectId(id);
+  const parent = await Expense.findOne({ "items._id": itemObjectId });
+  if (!parent) return null;
+  const item = parent.items.id(itemObjectId);
+  if (!item || item.deletedAt) return null;
+
+  item.deletedAt = new Date();
+  item.updatedBy = userId ? new mongoose.Types.ObjectId(userId) : item.updatedBy;
+  recomputeParentTotal(parent);
+  await parent.save();
+  await syncBudgetForMonth(parent.date.getUTCFullYear(), parent.date.getUTCMonth() + 1);
   return true;
 }
 
@@ -243,11 +329,12 @@ export async function buildExpenseSummary() {
   const currentMonth = now.getMonth() + 1;
 
   const stats = await Expense.aggregate([
-    { $match: { deletedAt: null } },
+    { $unwind: "$items" },
+    { $match: { "items.deletedAt": null } },
     {
       $lookup: {
         from: "categories",
-        localField: "category",
+        localField: "items.category",
         foreignField: "_id",
         as: "categoryDoc",
       },
@@ -263,22 +350,22 @@ export async function buildExpenseSummary() {
         _id: null,
         today: {
           $sum: {
-            $cond: [{ $gte: ["$date", today] }, "$totalCost", 0],
+            $cond: [{ $gte: ["$date", today] }, "$items.totalCost", 0],
           },
         },
         week: {
           $sum: {
-            $cond: [{ $gte: ["$date", weekStart] }, "$totalCost", 0],
+            $cond: [{ $gte: ["$date", weekStart] }, "$items.totalCost", 0],
           },
         },
         month: {
           $sum: {
-            $cond: [{ $gte: ["$date", monthStart] }, "$totalCost", 0],
+            $cond: [{ $gte: ["$date", monthStart] }, "$items.totalCost", 0],
           },
         },
         lastMonth: {
           $sum: {
-            $cond: [{ $and: [{ $gte: ["$date", lastMonthStart] }, { $lt: ["$date", monthStart] }] }, "$totalCost", 0],
+            $cond: [{ $and: [{ $gte: ["$date", lastMonthStart] }, { $lt: ["$date", monthStart] }] }, "$items.totalCost", 0],
           },
         },
         inventoryCost: {
@@ -291,12 +378,12 @@ export async function buildExpenseSummary() {
                 { $eq: ["$categoryDoc.name", "Seafood"] },
                 { $eq: ["$categoryDoc.name", "Groceries"] },
               ] },
-              "$totalCost",
+              "$items.totalCost",
               0,
             ],
           },
         },
-        itemsPurchased: { $sum: "$quantity" },
+        itemsPurchased: { $sum: "$items.quantity" },
       },
     },
   ]);

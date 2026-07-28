@@ -10,6 +10,10 @@ const MenuItemSchema = new Schema(
     kind: { type: String, enum: ["FOOD", "TEA_SNACKS"], default: "FOOD", index: true },
     // Dietary type — Veg or Non-Veg.
     foodType: { type: String, enum: ["VEG", "NON_VEG"], default: "VEG", index: true },
+    description: { type: String, trim: true },
+    availability: { type: Boolean, default: true },
+    // Base64 data URL — no external storage infra for this app yet.
+    image: { type: String },
   },
   { timestamps: true }
 );

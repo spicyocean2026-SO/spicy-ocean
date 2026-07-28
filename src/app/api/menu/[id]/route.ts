@@ -16,6 +16,10 @@ function serialize(doc: any) {
     diet: doc.diet,
     kind: doc.kind,
     foodType: doc.foodType || "VEG",
+    description: doc.description,
+    availability: doc.availability ?? true,
+    image: doc.image,
+    updatedAt: doc.updatedAt,
   };
 }
 
@@ -25,6 +29,9 @@ const updateSchema = z.object({
   category: z.string().trim().min(1).optional(),
   diet: z.enum(["VEG", "NON_VEG"]).optional(),
   foodType: z.enum(["VEG", "NON_VEG"]).optional(),
+  description: z.string().trim().max(1000).optional(),
+  availability: z.boolean().optional(),
+  image: z.string().max(3_000_000).optional(),
 });
 
 // PATCH /api/menu/[id] — update a menu item.

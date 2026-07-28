@@ -20,6 +20,10 @@ function serialize(doc: any) {
     diet: doc.diet,
     kind: doc.kind,
     foodType: doc.foodType || "VEG",
+    description: doc.description,
+    availability: doc.availability ?? true,
+    image: doc.image,
+    updatedAt: doc.updatedAt,
   };
 }
 
@@ -55,6 +59,9 @@ const createSchema = z.object({
   diet: z.enum(["VEG", "NON_VEG"]).default("VEG"),
   kind: z.enum(["FOOD", "TEA_SNACKS"]).default("FOOD"),
   foodType: z.enum(["VEG", "NON_VEG"]).default("VEG"),
+  description: z.string().trim().max(1000).optional(),
+  availability: z.boolean().optional(),
+  image: z.string().max(3_000_000).optional(),
 });
 
 // POST /api/menu — add a menu item.

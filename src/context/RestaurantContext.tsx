@@ -12,6 +12,9 @@ export interface MenuItem {
   kind?: 'FOOD' | 'TEA_SNACKS';
   foodType?: 'VEG' | 'NON_VEG';
   image?: string;
+  description?: string;
+  availability?: boolean;
+  updatedAt?: string;
 }
 
 export interface OrderItem {
@@ -61,7 +64,124 @@ export interface RestaurantSettings {
   taxPercent: number;
   gstNumber: string;
   soundEnabled: boolean;
+
+  // General / regional
+  restaurantName?: string;
+  logoUrl?: string;
+  currency?: string;
+  timezone?: string;
+  language?: string;
+  theme?: 'light' | 'dark';
+
+  // GST & Tax
+  serviceChargePercent?: number;
+  cgstPercent?: number;
+  sgstPercent?: number;
+  taxEnabled?: boolean;
+  invoicePrefix?: string;
+  invoiceFormat?: string;
+
+  // Security
+  autoLockEnabled?: boolean;
+  autoLockMinutes?: number;
+  sessionTimeoutMinutes?: number;
+
+  // Printing & Billing
+  receiptWidth?: '58mm' | '80mm';
+  printLogo?: boolean;
+  printQrCode?: boolean;
+  footerMessage?: string;
+  autoPrint?: boolean;
+  printCopies?: number;
+  kitchenPrinterName?: string;
+  counterPrinterName?: string;
+
+  // Payment Settings
+  paymentMethods?: { upi: boolean; cash: boolean; card: boolean; online: boolean };
+  defaultPaymentMethod?: 'upi' | 'cash' | 'card' | 'online';
+  transactionFeePercent?: number;
+  upiId?: string;
+
+  // Restaurant Details
+  phone?: string;
+  email?: string;
+  address?: string;
+  mapsUrl?: string;
+  website?: string;
+  coverImageUrl?: string;
+  openingHours?: Record<string, { open: string; close: string; closed?: boolean }>;
+  socialMedia?: { instagram?: string; facebook?: string; whatsapp?: string };
+
+  // Inventory Preferences
+  lowStockThreshold?: number;
+  ingredientTrackingEnabled?: boolean;
+  defaultSupplierId?: string;
+  purchaseReminderEnabled?: boolean;
+  stockUnit?: string;
+  defaultMeasurement?: string;
+  expiryAlertsEnabled?: boolean;
+
+  // Receipt Settings
+  receiptHeader?: string;
+  receiptFooter?: string;
+  receiptTerms?: string;
+  showGstOnReceipt?: boolean;
+  showBarcode?: boolean;
+  showQrOnReceipt?: boolean;
 }
+
+const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+const DEFAULT_SETTINGS: RestaurantSettings = {
+  taxPercent: 5,
+  gstNumber: '',
+  soundEnabled: true,
+  restaurantName: 'Spicy Ocean',
+  currency: 'INR',
+  timezone: 'Asia/Kolkata',
+  language: 'English',
+  theme: 'light',
+  serviceChargePercent: 0,
+  cgstPercent: 2.5,
+  sgstPercent: 2.5,
+  taxEnabled: true,
+  invoicePrefix: 'INV',
+  invoiceFormat: 'INV-0001',
+  autoLockEnabled: false,
+  autoLockMinutes: 15,
+  sessionTimeoutMinutes: 60,
+  receiptWidth: '80mm',
+  printLogo: true,
+  printQrCode: true,
+  footerMessage: 'Thank you for dining with us!',
+  autoPrint: false,
+  printCopies: 1,
+  kitchenPrinterName: '',
+  counterPrinterName: '',
+  paymentMethods: { upi: true, cash: true, card: true, online: false },
+  defaultPaymentMethod: 'cash',
+  transactionFeePercent: 0,
+  upiId: '',
+  phone: '',
+  email: '',
+  address: '',
+  mapsUrl: '',
+  website: '',
+  openingHours: Object.fromEntries(DAYS_OF_WEEK.map((d) => [d, { open: '10:00', close: '23:00', closed: false }])),
+  socialMedia: {},
+  lowStockThreshold: 10,
+  ingredientTrackingEnabled: false,
+  purchaseReminderEnabled: false,
+  stockUnit: 'kg',
+  defaultMeasurement: 'kg',
+  expiryAlertsEnabled: false,
+  receiptHeader: '',
+  receiptFooter: 'Thank you for dining with us!',
+  receiptTerms: '',
+  showGstOnReceipt: true,
+  showBarcode: false,
+  showQrOnReceipt: true,
+};
 
 export interface CartLine {
   menuItem: MenuItem;
@@ -73,8 +193,13 @@ interface RestaurantContextType {
   menuItems: MenuItem[];
   teaSnacksItems: MenuItem[];
   menuLoading: boolean;
-  addMenuItem: (item: { name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS'; foodType?: 'VEG' | 'NON_VEG' }) => Promise<void>;
-  updateMenuItem: (id: string, updates: Partial<Pick<MenuItem, 'name' | 'price' | 'category' | 'foodType'>>) => Promise<void>;
+  addMenuItem: (item: {
+    name: string; price: number; category: string; kind?: 'FOOD' | 'TEA_SNACKS'; foodType?: 'VEG' | 'NON_VEG';
+    description?: string; availability?: boolean; image?: string;
+  }) => Promise<void>;
+  updateMenuItem: (id: string, updates: Partial<Pick<MenuItem,
+    'name' | 'price' | 'category' | 'foodType' | 'description' | 'availability' | 'image'
+  >>) => Promise<void>;
   deleteMenuItem: (id: string) => Promise<void>;
 
   tables: number[];
@@ -192,7 +317,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
   });
   const [settings, setSettings] = useState<RestaurantSettings>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('kadali_settings') : null;
-    return saved ? JSON.parse(saved) : { taxPercent: 5, gstNumber: '', soundEnabled: true };
+    return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
   });
   const [counterPin, setCounterPin] = useState(() =>
     (typeof window !== 'undefined' ? localStorage.getItem('kadali_pin') : null) || '1234'

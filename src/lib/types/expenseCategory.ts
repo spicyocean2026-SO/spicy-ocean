@@ -1,4 +1,4 @@
-export type Category = {
+export type ExpenseCategory = {
   _id: string;
   name: string;
   icon?: string;

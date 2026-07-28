@@ -3,11 +3,6 @@ export type CategoryOption = {
   name: string;
 };
 
-export type SupplierOption = {
-  id: string;
-  supplierName: string;
-};
-
 export type ExpenseResponse = {
   id: string;
   /** id of the shared per-date document this item belongs to — items sharing a batchId were saved together */
@@ -20,7 +15,6 @@ export type ExpenseResponse = {
   unit: string;
   costPerUnit: number;
   totalCost: number;
-  supplier: SupplierOption | null;
   invoiceNumber: string;
   paymentMethod: string;
   status: "paid" | "pending";

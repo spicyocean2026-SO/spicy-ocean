@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/session";
-import { listCategories, createCategory } from "@/lib/services/categoryService";
-import { categorySchema } from "@/lib/validators/category";
+import { listExpenseCategories, createExpenseCategory } from "@/lib/services/expenseCategoryService";
+import { expenseCategorySchema } from "@/lib/validators/expenseCategory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,11 +11,11 @@ export async function GET() {
     const auth = await requireRole();
     if ("response" in auth) return auth.response;
 
-    const categories = await listCategories();
+    const categories = await listExpenseCategories();
     return NextResponse.json(categories);
   } catch (error) {
-    console.error("GET /api/categories failed:", error);
-    return NextResponse.json({ error: "Could not load categories." }, { status: 500 });
+    console.error("GET /api/expense-categories failed:", error);
+    return NextResponse.json({ error: "Could not load expense categories." }, { status: 500 });
   }
 }
 
@@ -25,15 +25,15 @@ export async function POST(request: Request) {
     if ("response" in auth) return auth.response;
 
     const payload = await request.json();
-    const parsed = categorySchema.safeParse(payload);
+    const parsed = expenseCategorySchema.safeParse(payload);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
     }
 
-    const category = await createCategory(parsed.data);
+    const category = await createExpenseCategory(parsed.data);
     return NextResponse.json(category, { status: 201 });
   } catch (error) {
-    console.error("POST /api/categories failed:", error);
-    return NextResponse.json({ error: "Could not create category." }, { status: 500 });
+    console.error("POST /api/expense-categories failed:", error);
+    return NextResponse.json({ error: "Could not create expense category." }, { status: 500 });
   }
 }

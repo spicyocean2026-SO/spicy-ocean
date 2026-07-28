@@ -45,16 +45,15 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { toast } from "sonner";
+import { buildQueryString, fetcher } from "@/lib/api";
 import { useBudget } from "@/hooks/useBudget";
 import { useUpdateBudget } from "@/hooks/useBudgetActions";
-import { useCategories } from "@/hooks/useCategories";
-import { useSuppliers } from "@/hooks/useSuppliers";
+import { useExpenseCategories } from "@/hooks/useExpenseCategories";
 import { useCreateExpense, useDeleteExpense, useExpenses, useUpdateExpense } from "@/hooks/useExpenses";
-import type { ExpenseCreateRequest, ExpenseQueryInput } from "@/lib/validators/expense";
+import type { ExpenseCreateRequest, ExpenseUpdateRequest, ExpenseQueryInput } from "@/lib/validators/expense";
 import type { ExpenseResponse, ExpenseListResponse } from "@/lib/types/expense";
 import type { BudgetResponse } from "@/lib/types/budget";
-import type { Category } from "@/lib/types/category";
-import type { Supplier } from "@/lib/types/supplier";
+import type { ExpenseCategory } from "@/lib/types/expenseCategory";
 
 const PAYMENT_METHODS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque"] as const;
 const STATUS_OPTIONS = ["all", "paid", "pending"] as const;
@@ -91,7 +90,6 @@ const ExpensesPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [supplierFilter, setSupplierFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<typeof STATUS_OPTIONS[number]>("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -101,9 +99,8 @@ const ExpensesPage: React.FC = () => {
   const [budgetValue, setBudgetValue] = useState<number>(0);
   const [saving, setSaving] = useState(false);
 
-  // Shared fields for the whole batch — one date/supplier/invoice can cover multiple line items
+  // Shared fields for the whole batch — one date/invoice can cover multiple line items
   const [batchDate, setBatchDate] = useState(new Date().toISOString().slice(0, 10));
-  const [batchSupplier, setBatchSupplier] = useState("");
   const [batchInvoiceNumber, setBatchInvoiceNumber] = useState("");
   const [batchPaymentMethod, setBatchPaymentMethod] = useState<typeof PAYMENT_METHODS[number]>("Cash");
   const [batchStatus, setBatchStatus] = useState<"paid" | "pending">("paid");
@@ -112,8 +109,7 @@ const ExpensesPage: React.FC = () => {
 
   const budgetQuery = useBudget();
   const budgetActions = useUpdateBudget();
-  const categoriesQuery = useCategories();
-  const suppliersQuery = useSuppliers();
+  const categoriesQuery = useExpenseCategories();
 
   const filters = useMemo<ExpenseQueryInput>(
     () => ({
@@ -121,14 +117,13 @@ const ExpensesPage: React.FC = () => {
       limit: 8,
       search: search.trim() || undefined,
       category: categoryFilter === "all" ? undefined : categoryFilter,
-      supplier: supplierFilter === "all" ? undefined : supplierFilter,
       status: statusFilter === "all" ? undefined : statusFilter,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
       sortBy: "date",
       sortOrder: "desc",
     }),
-    [page, search, categoryFilter, supplierFilter, statusFilter, dateFrom, dateTo]
+    [page, search, categoryFilter, statusFilter, dateFrom, dateTo]
   );
 
   const expensesQuery = useExpenses(filters);
@@ -152,7 +147,6 @@ const ExpensesPage: React.FC = () => {
   const openAdd = () => {
     setSelectedExpense(null);
     setBatchDate(new Date().toISOString().slice(0, 10));
-    setBatchSupplier(suppliersQuery.data?.[0]?._id ?? "");
     setBatchInvoiceNumber("");
     setBatchPaymentMethod("Cash");
     setBatchStatus("paid");
@@ -165,7 +159,6 @@ const ExpensesPage: React.FC = () => {
     setSelectedExpense(expense);
     setViewingExpense(null);
     setBatchDate(expense.date.slice(0, 10));
-    setBatchSupplier(expense.supplier?.id ?? "");
     setBatchInvoiceNumber(expense.invoiceNumber);
     setBatchPaymentMethod(expense.paymentMethod as typeof PAYMENT_METHODS[number]);
     setBatchStatus(expense.status);
@@ -193,7 +186,6 @@ const ExpensesPage: React.FC = () => {
   const grandTotal = items.reduce((sum, item) => sum + item.totalCost, 0);
 
   const handleSaveBatch = async () => {
-    if (!batchSupplier) { toast.error("Supplier is required"); return; }
     if (items.some((item) => !item.itemName.trim())) { toast.error("Every item needs a name"); return; }
     if (items.some((item) => !item.category)) { toast.error("Every item needs a category"); return; }
     if (items.some((item) => item.quantity <= 0)) { toast.error("Quantity must be greater than 0"); return; }
@@ -201,29 +193,70 @@ const ExpensesPage: React.FC = () => {
 
     setSaving(true);
     try {
-      await Promise.all(
-        items.map((item, index) => {
-          const payload: ExpenseCreateRequest = {
+      if (selectedExpense) {
+        const [item, ...extraItems] = items;
+        const payload: ExpenseUpdateRequest = {
+          date: batchDate,
+          itemName: item.itemName,
+          category: item.category,
+          subcategory: "",
+          quantity: item.quantity,
+          unit: item.unit,
+          costPerUnit: item.quantity > 0 ? item.totalCost / item.quantity : item.totalCost,
+          invoiceNumber: batchInvoiceNumber,
+          paymentMethod: batchPaymentMethod,
+          status: batchStatus,
+          notes: batchNotes,
+        };
+        await updateExpense.mutateAsync({ id: selectedExpense.id, payload });
+
+        // Any rows added via "Add Item" while editing are new items, not
+        // part of the item being edited — create them on the same date.
+        if (extraItems.length > 0) {
+          const extraPayload: ExpenseCreateRequest = {
             date: batchDate,
+            invoiceNumber: batchInvoiceNumber,
+            paymentMethod: batchPaymentMethod,
+            status: batchStatus,
+            notes: batchNotes,
+            items: extraItems.map((extraItem) => ({
+              itemName: extraItem.itemName,
+              category: extraItem.category,
+              subcategory: "",
+              quantity: extraItem.quantity,
+              unit: extraItem.unit,
+              costPerUnit: extraItem.quantity > 0 ? extraItem.totalCost / extraItem.quantity : extraItem.totalCost,
+            })),
+          };
+          await createExpense.mutateAsync(extraPayload);
+        }
+
+        toast.success(
+          extraItems.length > 0
+            ? `Expense updated, ${extraItems.length} item${extraItems.length > 1 ? "s" : ""} added`
+            : "Expense updated"
+        );
+      } else {
+        // One request for the whole date — the backend writes every item into
+        // that date's single record instead of creating one record per item.
+        const payload: ExpenseCreateRequest = {
+          date: batchDate,
+          invoiceNumber: batchInvoiceNumber,
+          paymentMethod: batchPaymentMethod,
+          status: batchStatus,
+          notes: batchNotes,
+          items: items.map((item) => ({
             itemName: item.itemName,
             category: item.category,
             subcategory: "",
             quantity: item.quantity,
             unit: item.unit,
             costPerUnit: item.quantity > 0 ? item.totalCost / item.quantity : item.totalCost,
-            supplier: batchSupplier,
-            invoiceNumber: batchInvoiceNumber,
-            paymentMethod: batchPaymentMethod,
-            status: batchStatus,
-            notes: batchNotes,
-          };
-          if (index === 0 && selectedExpense) {
-            return updateExpense.mutateAsync({ id: selectedExpense.id, payload });
-          }
-          return createExpense.mutateAsync(payload);
-        })
-      );
-      toast.success(selectedExpense ? "Expense updated" : `${items.length} item${items.length > 1 ? "s" : ""} added`);
+          })),
+        };
+        await createExpense.mutateAsync(payload);
+        toast.success(`${items.length} item${items.length > 1 ? "s" : ""} added`);
+      }
       closeForm();
     } catch {
       toast.error("Unable to save expense.");
@@ -248,7 +281,7 @@ const ExpensesPage: React.FC = () => {
   const totalPages = data?.meta?.totalPages ?? 1;
 
   // All items entered for the same date share one underlying document (batchId) —
-  // group rows by that instead of guessing from date/invoice/supplier.
+  // group rows by that instead of guessing from date/invoice.
   const rowGroupKey = (item: ExpenseResponse) => item.batchId;
 
   const groupTotals = useMemo(() => {
@@ -312,60 +345,125 @@ const ExpensesPage: React.FC = () => {
 
   const mostPurchased = topItems.slice(0, 5).map((item) => ({ name: item.name, qty: item.qty }));
 
-  const exportRows = tableItems.map((item) => [
-    new Date(item.date).toLocaleDateString(),
-    item.itemName,
-    item.category?.name ?? "",
-    item.quantity,
-    item.unit,
-    item.costPerUnit,
-    item.totalCost,
-    item.supplier?.supplierName ?? "",
-    item.invoiceNumber,
-    item.paymentMethod,
-    item.status,
-  ]);
+  const EXPORT_HEADERS = ["Date", "Item", "Category", "Qty", "Unit", "Cost/Unit", "Total", "Invoice", "Payment", "Status"];
 
-  const exportCSV = () => {
-    const headers = ["Date", "Item", "Category", "Qty", "Unit", "Cost/Unit", "Total", "Supplier", "Invoice", "Payment", "Status"];
-    const csv = [headers, ...exportRows].map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `expenses-${Date.now()}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success("CSV exported");
+  const buildExportRows = (list: ExpenseResponse[]) =>
+    list.map((item) => [
+      new Date(item.date).toLocaleDateString(),
+      item.itemName,
+      item.category?.name ?? "",
+      item.quantity,
+      item.unit,
+      item.costPerUnit,
+      item.totalCost,
+      item.invoiceNumber,
+      item.paymentMethod,
+      item.status,
+    ]);
+
+  // Exports cover every page matching the current filters, not just the page
+  // on screen — the table only ever renders one page at a time.
+  const [exporting, setExporting] = useState(false);
+  const fetchAllForExport = async (): Promise<ExpenseResponse[]> => {
+    const exportLimit = 100;
+    const baseParams = {
+      search: filters.search,
+      category: filters.category,
+      status: filters.status,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      sortBy: filters.sortBy,
+      sortOrder: filters.sortOrder,
+    };
+    const first = await fetcher<ExpenseListResponse>(
+      `/api/expenses?${buildQueryString({ ...baseParams, page: 1, limit: exportLimit })}`
+    );
+    const all = [...first.items];
+    for (let p = 2; p <= first.meta.totalPages; p += 1) {
+      const res = await fetcher<ExpenseListResponse>(
+        `/api/expenses?${buildQueryString({ ...baseParams, page: p, limit: exportLimit })}`
+      );
+      all.push(...res.items);
+    }
+    return all;
   };
 
-  const exportExcel = () => {
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /></head><body><table><tr>${["Date", "Item", "Category", "Qty", "Unit", "Cost/Unit", "Total", "Supplier", "Invoice", "Payment", "Status"].map((cell) => `<th>${cell}</th>`).join("")}</tr>${exportRows
-      .map((row) => `<tr>${row.map((value) => `<td>${value}</td>`).join("")}</tr>`)
-      .join("")}</table></body></html>`;
-    const blob = new Blob([html], { type: "application/vnd.ms-excel" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `expenses-${Date.now()}.xls`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success("Excel exported");
+  const runExport = async (run: (list: ExpenseResponse[], grandTotal: number) => void) => {
+    setExporting(true);
+    try {
+      const list = await fetchAllForExport();
+      const grandTotal = list.reduce((sum, item) => sum + item.totalCost, 0);
+      run(list, grandTotal);
+    } catch {
+      toast.error("Unable to prepare export.");
+    } finally {
+      setExporting(false);
+    }
   };
+
+  const exportCSV = () =>
+    runExport((list, grandTotal) => {
+      const rows = buildExportRows(list);
+      const grandTotalRow = ["", "", "", "", "", "Grand Total", grandTotal, "", "", ""];
+      const csv = [EXPORT_HEADERS, ...rows, grandTotalRow]
+        .map((row) => row.map((cell) => `"${cell}"`).join(","))
+        .join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `expenses-${Date.now()}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("CSV exported");
+    });
+
+  const exportExcel = () =>
+    runExport((list, grandTotal) => {
+      const rows = buildExportRows(list);
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /></head><body><table><tr>${EXPORT_HEADERS.map((cell) => `<th>${cell}</th>`).join("")}</tr>${rows
+        .map((row) => `<tr>${row.map((value) => `<td>${value}</td>`).join("")}</tr>`)
+        .join("")}<tr><td colspan="6" style="text-align:right;font-weight:bold;">Grand Total</td><td style="font-weight:bold;">${grandTotal}</td><td colspan="3"></td></tr></table></body></html>`;
+      const blob = new Blob([html], { type: "application/vnd.ms-excel" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `expenses-${Date.now()}.xls`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("Excel exported");
+    });
 
   const exportPDF = () => {
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Expenses</title><style>body{font-family:Arial,sans-serif;padding:24px;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #ddd;padding:8px;text-align:left;}th{background:#f3f4f6;}</style></head><body><h1>Expense Report</h1><table><tr>${["Date", "Item", "Category", "Qty", "Unit", "Cost/Unit", "Total", "Supplier", "Invoice", "Payment", "Status"].map((c) => `<th>${c}</th>`).join("")}</tr>${exportRows
-      .map((row) => `<tr>${row.map((value) => `<td>${value}</td>`).join("")}</tr>`)
-      .join("")}</table></body></html>`;
+    // window.open must run synchronously inside the click handler or browsers
+    // block it as a popup — open it first, fill it in once data is ready.
     const win = window.open("", "_blank");
     if (!win) {
       toast.error("Unable to open PDF preview.");
       return;
     }
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    win.print();
+    win.document.write('<p style="font-family:Arial,sans-serif;padding:24px;">Preparing export…</p>');
+    setExporting(true);
+    fetchAllForExport()
+      .then((list) => {
+        const grandTotal = list.reduce((sum, item) => sum + item.totalCost, 0);
+        const rows = buildExportRows(list);
+        const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Expenses</title><style>body{font-family:Arial,sans-serif;padding:24px;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #ddd;padding:8px;text-align:left;}th{background:#f3f4f6;}</style></head><body><h1>Expense Report</h1><table><tr>${EXPORT_HEADERS.map((c) => `<th>${c}</th>`).join("")}</tr>${rows
+          .map((row) => `<tr>${row.map((value) => `<td>${value}</td>`).join("")}</tr>`)
+          .join("")}<tr><td colspan="6" style="text-align:right;font-weight:bold;">Grand Total</td><td style="font-weight:bold;">${inr(grandTotal)}</td><td colspan="3"></td></tr></table></body></html>`;
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        win.print();
+      })
+      .catch(() => {
+        win.document.open();
+        win.document.write('<p style="font-family:Arial,sans-serif;padding:24px;color:#b91c1c;">Unable to prepare export.</p>');
+        win.document.close();
+        toast.error("Unable to prepare export.");
+      })
+      .finally(() => setExporting(false));
   };
 
   const budgetAmount = budgetData?.monthlyBudget ?? 0;
@@ -373,8 +471,7 @@ const ExpensesPage: React.FC = () => {
   const usedAmount = budgetAmount - budgetRemaining;
   const usedPercent = budgetAmount ? Math.min(100, Math.round((usedAmount / budgetAmount) * 100)) : 0;
 
-  const navCategories = (categoriesQuery.data ?? []) as Category[];
-  const navSuppliers = (suppliersQuery.data ?? []) as Supplier[];
+  const navCategories = (categoriesQuery.data ?? []) as ExpenseCategory[];
 
   const kpis = [
     { label: "This Month", value: inr(summary?.thisMonthExpense ?? 0), icon: Wallet, accent: "from-primary to-orange-400" },
@@ -452,7 +549,7 @@ const ExpensesPage: React.FC = () => {
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search item, supplier, invoice…"
+                placeholder="Search item, invoice, date…"
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 className="pl-9"
@@ -468,15 +565,6 @@ const ExpensesPage: React.FC = () => {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={supplierFilter} onValueChange={(v) => { setSupplierFilter(v); setPage(1); }}>
-                <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Suppliers</SelectItem>
-                  {navSuppliers.map((supplier) => (
-                    <SelectItem key={supplier._id} value={supplier._id}>{supplier.supplierName}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
               <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v as typeof STATUS_OPTIONS[number]); setPage(1); }}>
                 <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -487,9 +575,9 @@ const ExpensesPage: React.FC = () => {
               </Select>
               <Input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="w-36" />
               <Input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="w-36" />
-              <Button variant="outline" size="sm" onClick={exportCSV}><Download className="h-4 w-4 mr-1" />CSV</Button>
-              <Button variant="outline" size="sm" onClick={exportExcel}><Download className="h-4 w-4 mr-1" />Excel</Button>
-              <Button variant="outline" size="sm" onClick={exportPDF}><Download className="h-4 w-4 mr-1" />PDF</Button>
+              <Button variant="outline" size="sm" onClick={exportCSV} disabled={exporting}><Download className="h-4 w-4 mr-1" />CSV</Button>
+              <Button variant="outline" size="sm" onClick={exportExcel} disabled={exporting}><Download className="h-4 w-4 mr-1" />Excel</Button>
+              <Button variant="outline" size="sm" onClick={exportPDF} disabled={exporting}>{exporting ? "Preparing…" : (<><Download className="h-4 w-4 mr-1" />PDF</>)}</Button>
             </div>
           </div>
         </CardHeader>
@@ -505,16 +593,15 @@ const ExpensesPage: React.FC = () => {
                   <th className="text-left p-3">Unit</th>
                   <th className="text-right p-3">Cost/Unit</th>
                   <th className="text-right p-3">Total</th>
-                  <th className="text-left p-3">Supplier</th>
                   <th className="text-center p-3">Status</th>
                   <th className="text-center p-3">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {expensesQuery.isLoading ? (
-                  <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">Loading expenses…</td></tr>
+                  <tr><td colSpan={9} className="text-center p-8 text-muted-foreground">Loading expenses…</td></tr>
                 ) : tableItems.length === 0 ? (
-                  <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">No expenses found</td></tr>
+                  <tr><td colSpan={9} className="text-center p-8 text-muted-foreground">No expenses found</td></tr>
                 ) : tableItems.map((item, index) => {
                   const key = rowGroupKey(item);
                   const isFirstOfGroup = index === 0 || rowGroupKey(tableItems[index - 1]) !== key;
@@ -531,7 +618,6 @@ const ExpensesPage: React.FC = () => {
                         <td className="p-3">{item.unit}</td>
                         <td className="p-3 text-right">{inr(item.costPerUnit)}</td>
                         <td className="p-3 text-right font-semibold text-primary">{inr(item.totalCost)}</td>
-                        <td className="p-3">{isFirstOfGroup ? (item.supplier?.supplierName ?? "—") : ""}</td>
                         <td className="p-3 text-center">
                           <Badge variant={item.status === "paid" ? "default" : "outline"} className={item.status === "paid" ? "bg-green-500/15 text-green-700 hover:bg-green-500/20 border-0" : "border-amber-400 text-amber-700"}>
                             {item.status}
@@ -551,7 +637,7 @@ const ExpensesPage: React.FC = () => {
                             Batch Total ({group.count} items)
                           </td>
                           <td className="p-2 text-right text-sm font-bold text-primary">{inr(group.total)}</td>
-                          <td colSpan={2}></td>
+                          <td colSpan={1}></td>
                         </tr>
                       )}
                     </React.Fragment>
@@ -583,15 +669,6 @@ const ExpensesPage: React.FC = () => {
                 <Label>Date</Label>
                 <Input type="date" value={batchDate} onChange={(e) => setBatchDate(e.target.value)} />
               </div>
-              {/* <div>
-                <Label>Supplier</Label>
-                <select value={batchSupplier} onChange={(e) => setBatchSupplier(e.target.value)} className="w-full h-10 rounded-md border px-3 py-2 text-sm">
-                  <option value="">Select supplier</option>
-                  {navSuppliers.map((s) => (
-                    <option key={s._id} value={s._id}>{s.supplierName}</option>
-                  ))}
-                </select>
-              </div> */}
               <div>
                 <Label>Payment Method</Label>
                 <select value={batchPaymentMethod} onChange={(e) => setBatchPaymentMethod(e.target.value as typeof PAYMENT_METHODS[number])} className="w-full h-10 rounded-md border px-3 py-2 text-sm">
@@ -705,7 +782,6 @@ const ExpensesPage: React.FC = () => {
               <div><strong>Qty:</strong> {viewingExpense.quantity} {viewingExpense.unit}</div>
               <div><strong>Cost/Unit:</strong> {inr(viewingExpense.costPerUnit)}</div>
               <div><strong>Total:</strong> {inr(viewingExpense.totalCost)}</div>
-              <div><strong>Supplier:</strong> {viewingExpense.supplier?.supplierName}</div>
               <div><strong>Invoice:</strong> {viewingExpense.invoiceNumber}</div>
               <div><strong>Payment:</strong> {viewingExpense.paymentMethod}</div>
               <div><strong>Status:</strong> {viewingExpense.status}</div>

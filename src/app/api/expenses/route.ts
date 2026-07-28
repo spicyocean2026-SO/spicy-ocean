@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/session";
-import { fetchExpenses, createExpense } from "@/lib/services/expenseService";
+import { fetchExpenses, createExpenseBatch } from "@/lib/services/expenseService";
 import { expenseCreateSchema, expenseQuerySchema } from "@/lib/validators/expense";
 
 export const runtime = "nodejs";
@@ -41,8 +41,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const expense = await createExpense(parsed.data, auth.session.sub);
-    return NextResponse.json(expense, { status: 201 });
+    const expenses = await createExpenseBatch(parsed.data, auth.session.sub);
+    return NextResponse.json(expenses, { status: 201 });
   } catch (error) {
     console.error("POST /api/expenses failed:", error instanceof Error ? error.message : error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not create expense." }, { status: 500 });

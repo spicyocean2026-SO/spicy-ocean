@@ -221,7 +221,7 @@ const CounterPage: React.FC = () => {
                 </div>
               );
             })}
-            <div className="bg-card rounded-xl border border-border p-4 shadow-sm flex items-center justify-between">
+            {/* <div className="bg-card rounded-xl border border-border p-4 shadow-sm flex items-center justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Total Orders</p>
                 <p className="text-xl font-bold text-foreground">{filteredClosed.length}</p>
@@ -232,7 +232,7 @@ const CounterPage: React.FC = () => {
                   ₹{filteredClosed.reduce((sum, o) => sum + (o.grandTotal ?? orderTotal(o)), 0).toLocaleString('en-IN')}
                 </p>
               </div>
-            </div>
+            </div> */}
             </>
           )}
         </div>

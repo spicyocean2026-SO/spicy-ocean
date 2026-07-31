@@ -7,9 +7,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GET /api/stats?from=<ISO> — sales analytics over completed (billed/cleared)
-// orders since `from`. Owner-only. Revenue figures are pre-tax; the client
-// applies the configured tax rate. `from` is computed by the client in its
-// local timezone so day/week/month boundaries are correct.
+// orders since `from`. Owner-only. Revenue figures are pre-tax and net of
+// discount (grandTotal); the client applies the configured tax rate. `from`
+// is computed by the client in its local timezone so day/week/month boundaries
+// are correct.
 export async function GET(request: Request) {
   try {
     const auth = await requireRole(["owner"]);
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
 
     await connectDB();
     const orders = await Order.find({ status: "cleared", createdAt })
-      .select("items createdAt")
+      .select("items createdAt discountAmount grandTotal")
       .lean();
 
     let revenue = 0;
@@ -41,8 +42,10 @@ export async function GET(request: Request) {
         entry.revenue += line;
         itemMap.set(it.name, entry);
       }
-      revenue += orderTotal;
-      points.push({ t: new Date(o.createdAt).toISOString(), revenue: orderTotal });
+      const discount = Number(o.discountAmount) || 0;
+      const netTotal = Number(o.grandTotal) || orderTotal - discount;
+      revenue += netTotal;
+      points.push({ t: new Date(o.createdAt).toISOString(), revenue: netTotal });
     }
 
     const itemsSold = Array.from(itemMap.values()).sort((a, b) => b.quantity - a.quantity);

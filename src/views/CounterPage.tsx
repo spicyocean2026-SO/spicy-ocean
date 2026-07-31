@@ -59,6 +59,7 @@ const CounterPage: React.FC = () => {
   const [closedLoading, setClosedLoading] = useState(false);
   const [closedPeriod, setClosedPeriod] = useState<ClosedPeriod>('today');
   const [closedType, setClosedType] = useState<ClosedTypeFilter>('all');
+  const [closedDiscountOnly, setClosedDiscountOnly] = useState(false);
 
   const fetchClosed = useCallback(async () => {
     setClosedLoading(true);
@@ -75,6 +76,8 @@ const CounterPage: React.FC = () => {
   }, [closedPeriod, closedType]);
 
   useEffect(() => { if (activeTab === 'closed') fetchClosed(); }, [activeTab, fetchClosed]);
+
+  const filteredClosed = closedDiscountOnly ? closed.filter((o) => (o.discountAmount || 0) > 0) : closed;
 
   const orders = activeOrders.filter((o) => o.items.length > 0);
   const totalRevenue = orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0), 0);
@@ -153,7 +156,7 @@ const CounterPage: React.FC = () => {
                 {p.label}
               </button>
             ))}
-            {!closedLoading && <span className="ml-auto text-sm text-muted-foreground self-center">{closed.length} order{closed.length !== 1 ? 's' : ''}</span>}
+            {!closedLoading && <span className="ml-auto text-sm text-muted-foreground self-center">{filteredClosed.length} order{filteredClosed.length !== 1 ? 's' : ''}</span>}
           </div>
           <div className="flex gap-2 flex-wrap">
             {CLOSED_TYPE_FILTERS.map((t) => (
@@ -162,13 +165,18 @@ const CounterPage: React.FC = () => {
                 {t.label}
               </button>
             ))}
+            <button onClick={() => setClosedDiscountOnly((v) => !v)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${closedDiscountOnly ? 'bg-primary/10 text-primary border border-primary/30' : 'bg-muted text-muted-foreground border border-transparent'}`}>
+              Discounted
+            </button>
           </div>
           {closedLoading ? (
             <div className="flex items-center justify-center py-16 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading…</div>
-          ) : closed.length === 0 ? (
+          ) : filteredClosed.length === 0 ? (
             <p className="text-center text-muted-foreground py-20">No closed orders yet</p>
           ) : (
-            closed.map((order) => {
+            <>
+            {filteredClosed.map((order) => {
               const total = orderTotal(order);
               const finalAmount = order.grandTotal ?? total;
               const originalAmount = order.subtotal ?? total;
@@ -212,7 +220,20 @@ const CounterPage: React.FC = () => {
                   </div>
                 </div>
               );
-            })
+            })}
+            <div className="bg-card rounded-xl border border-border p-4 shadow-sm flex items-center justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Total Orders</p>
+                <p className="text-xl font-bold text-foreground">{filteredClosed.length}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm text-muted-foreground">Total Amount</p>
+                <p className="text-xl font-bold text-primary">
+                  ₹{filteredClosed.reduce((sum, o) => sum + (o.grandTotal ?? orderTotal(o)), 0).toLocaleString('en-IN')}
+                </p>
+              </div>
+            </div>
+            </>
           )}
         </div>
       )}

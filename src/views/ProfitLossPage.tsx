@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Scale, ShoppingCart, ReceiptText, Users, TrendingUp, TrendingDown, Calendar, Loader2 } from 'lucide-react';
+import { Scale, ShoppingCart, ReceiptText, Users, TrendingUp, TrendingDown, Calendar, Loader2, FileText, FileSpreadsheet } from 'lucide-react';
 import { useRestaurant } from '@/context/RestaurantContext';
 import PinGate from '@/components/PinGate';
 
@@ -21,6 +21,22 @@ const periodLabel: Record<FilterPeriod, string> = { today: 'Today', week: 'This 
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const toDateInput = (d: Date) => d.toISOString().slice(0, 10);
+
+// Fetches the app logo and returns it as a data URL for embedding in exports.
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const res = await fetch('/logo.png');
+    const blob = await res.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
 
 function startFor(period: FilterPeriod): Date {
   const now = new Date();
@@ -72,6 +88,74 @@ const ProfitLossPage: React.FC = () => {
 
   const isProfit = (data?.netProfit ?? 0) >= 0;
 
+  const plRows = (fmt: (n: number) => string = inr): [string, string][] => [
+    ['Total Orders', String(data?.totalOrders ?? 0)],
+    ['Total Orders Revenue', fmt(data?.totalRevenue ?? 0)],
+    ['Total Expenses', fmt(data?.totalExpenses ?? 0)],
+    ['Employee Salary (per month)', fmt(data?.totalMonthlySalary ?? 0)],
+    [isProfit ? 'Net Profit' : 'Net Loss', fmt(Math.abs(data?.netProfit ?? 0))],
+  ];
+
+  // jsPDF's built-in fonts use WinAnsi encoding and can't render ₹ — it corrupts
+  // the whole string. Use a plain "Rs." prefix for PDF only; Excel handles ₹ fine.
+  const inrPdf = (n: number) => `Rs. ${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
+  const handleExportPDF = async () => {
+    if (!data) return;
+    const [{ default: jsPDF }, { default: autoTable }, logo] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+      loadLogoDataUrl(),
+    ]);
+    const doc = new jsPDF();
+    const textX = logo ? 40 : 14;
+    if (logo) doc.addImage(logo, 'PNG', 14, 10, 20, 20);
+    doc.setFontSize(16);
+    doc.text('Spicy Ocean', textX, 20);
+    doc.setFontSize(10);
+    doc.text(`Profit & Loss — ${activeLabel}`, textX, 27);
+    autoTable(doc, {
+      startY: 38,
+      head: [['Metric', 'Value']],
+      body: plRows(inrPdf),
+    });
+    doc.save(`spicy-ocean-profit-loss-${period}.pdf`);
+  };
+
+  const handleExportExcel = async () => {
+    if (!data) return;
+    const [{ default: ExcelJS }, logo] = await Promise.all([import('exceljs'), loadLogoDataUrl()]);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Profit & Loss');
+    ws.getColumn(1).width = 28;
+    ws.getColumn(2).width = 18;
+
+    if (logo) {
+      const base64 = logo.split(',')[1];
+      const imageId = wb.addImage({ base64, extension: 'png' });
+      ws.addImage(imageId, { tl: { col: 0, row: 0 }, ext: { width: 60, height: 60 } });
+    }
+    ws.mergeCells('C1:D1');
+    ws.getCell('C1').value = 'Spicy Ocean';
+    ws.getCell('C1').font = { bold: true, size: 16 };
+    ws.mergeCells('C2:D2');
+    ws.getCell('C2').value = `Profit & Loss — ${activeLabel}`;
+    ws.getCell('C2').font = { italic: true, size: 11 };
+
+    ws.getRow(5).values = ['Metric', 'Value'];
+    ws.getRow(5).font = { bold: true };
+    plRows().forEach((row, i) => { ws.getRow(6 + i).values = row; });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `spicy-ocean-profit-loss-${period}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <PinGate>
     <div className="p-4 md:p-6 max-w-5xl mx-auto">
@@ -92,6 +176,14 @@ const ProfitLossPage: React.FC = () => {
           <button onClick={() => setPeriod('custom')}
             className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors ${period === 'custom' ? 'gradient-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
             <Calendar className="w-4 h-4" /> Custom Range
+          </button>
+          <button onClick={handleExportPDF} disabled={!data}
+            className="px-4 py-2 rounded-lg text-sm font-medium bg-card border border-border text-foreground flex items-center gap-2 hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed">
+            <FileText className="w-4 h-4" /> PDF
+          </button>
+          <button onClick={handleExportExcel} disabled={!data}
+            className="px-4 py-2 rounded-lg text-sm font-medium bg-card border border-border text-foreground flex items-center gap-2 hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed">
+            <FileSpreadsheet className="w-4 h-4" /> Excel
           </button>
         </div>
       </div>
@@ -145,8 +237,8 @@ const ProfitLossPage: React.FC = () => {
                 <div className="w-10 h-10 rounded-lg bg-highlight flex items-center justify-center"><Users className="w-5 h-5 text-highlight-foreground" /></div>
                 <p className="text-sm text-muted-foreground">Employee Salary</p>
               </div>
-              <p className="text-3xl font-bold text-foreground">{inr(data.totalSalary)}</p>
-              <p className="text-xs text-muted-foreground mt-1">Prorated from {inr(data.totalMonthlySalary)}/month</p>
+              <p className="text-3xl font-bold text-foreground">{inr(data.totalMonthlySalary)}</p>
+              <p className="text-xs text-muted-foreground mt-1">Per month</p>
             </motion.div>
           </div>
 
@@ -162,7 +254,7 @@ const ProfitLossPage: React.FC = () => {
               </div>
             </div>
             <p className="text-xs text-muted-foreground max-w-xs text-right">
-              {inr(data.totalRevenue)} revenue − {inr(data.totalExpenses)} expenses − {inr(data.totalSalary)} salary
+              {inr(data.totalRevenue)} revenue − {inr(data.totalExpenses)} expenses − {inr(data.totalMonthlySalary)} salary
             </p>
           </motion.div>
         </>

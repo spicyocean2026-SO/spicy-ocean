@@ -27,6 +27,9 @@ const OrderSchema = new Schema(
     orderNo: { type: String, required: true, unique: true },
     type: { type: String, enum: ORDER_TYPES, required: true },
     tableNumber: { type: Number, default: 0 }, // 0 for non dine-in
+    // Which resort this take-away order belongs to (RESORT_TAKE_AWAY only).
+    resortId: { type: String, default: "" },
+    resortName: { type: String, default: "" },
     items: { type: [OrderItemSchema], default: [] },
     // Billing (computed server-side when the cashier generates the bill).
     subtotal: { type: Number, default: 0 },
@@ -89,6 +92,8 @@ export function serializeOrder(doc: any) {
     orderNo: doc.orderNo,
     type: doc.type,
     tableNumber: doc.tableNumber,
+    resortId: doc.resortId ?? "",
+    resortName: doc.resortName ?? "",
     subtotal: doc.subtotal ?? 0,
     discountType: doc.discountType ?? "amount",
     discountValue: doc.discountValue ?? 0,

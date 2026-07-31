@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { UtensilsCrossed, ChefHat, ReceiptText, Settings, PackageOpen, Coffee, BarChart3, PanelLeft, Wallet, User, LogOut, Palmtree } from 'lucide-react';
+import { UtensilsCrossed, ChefHat, ReceiptText, Settings, PackageOpen, Coffee, BarChart3, PanelLeft, Wallet, User, LogOut, Palmtree, Users, Scale } from 'lucide-react';
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
   SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarHeader, SidebarFooter,
@@ -25,6 +25,8 @@ const mainNav = [
 const adminNav = [
   { path: '/statistics', label: 'Statistics', icon: BarChart3 },
   { path: '/expenses', label: 'Expenses', icon: Wallet },
+  { path: '/employees', label: 'Employees', icon: Users },
+  { path: '/profit-loss', label: 'Profit & Loss', icon: Scale },
   { path: '/profile', label: 'Personal Info', icon: User },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
@@ -35,19 +37,23 @@ function AppSidebar() {
   const pathname = usePathname();
   const { navBadges, markPageActive } = useRestaurant();
   const [role, setRole] = useState<Role | undefined>(undefined);
+  const [resortSlug, setResortSlug] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     fetch('/api/auth/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d?.user?.role) setRole(d.user.role); })
+      .then((d) => { if (d?.user?.role) setRole(d.user.role); setResortSlug(d?.user?.resortSlug); })
       .catch(() => {});
   }, []);
 
   // Clear the badge for whatever page the user is currently on.
   useEffect(() => { markPageActive(pathname); }, [pathname, markPageActive]);
 
-  const visibleMain = mainNav.filter((n) => canAccess(role, n.path));
-  const visibleAdmin = adminNav.filter((n) => canAccess(role, n.path));
+  const mainNavForRole = role === 'resort_owner' && resortSlug
+    ? [{ path: `/resort-takeaway/${resortSlug}`, label: 'Resort Orders', icon: Palmtree }]
+    : mainNav;
+  const visibleMain = mainNavForRole.filter((n) => canAccess(role, n.path, resortSlug));
+  const visibleAdmin = adminNav.filter((n) => canAccess(role, n.path, resortSlug));
 
   const handleNavClick = () => {
     if (isMobile) {
@@ -127,11 +133,13 @@ function AppSidebar() {
 
 const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const router = useRouter();
+  const { logoutCounter } = useRestaurant();
 
   const handleLogout = async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
+      logoutCounter();
       router.replace('/login');
       router.refresh();
     }

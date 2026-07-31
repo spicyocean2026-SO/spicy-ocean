@@ -4,14 +4,10 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Wallet, Plus, Pencil, Trash2, Check, X, Tag } from 'lucide-react';
 import { toast } from 'sonner';
-import { useRestaurant } from '@/context/RestaurantContext';
-import { useRouter } from 'next/navigation';
 import { useExpenseCategories, useCreateExpenseCategory, useUpdateExpenseCategory, useDeleteExpenseCategory } from '@/hooks/useExpenseCategories';
 import type { ExpenseCategory } from '@/lib/types/expenseCategory';
 
 const ExpenseCategoriesSettingsPage: React.FC = () => {
-  const { isCounterAuthenticated } = useRestaurant();
-  const router = useRouter();
   const categoriesQuery = useExpenseCategories();
   const createCategory = useCreateExpenseCategory();
   const updateCategoryMutation = useUpdateExpenseCategory();
@@ -20,17 +16,6 @@ const ExpenseCategoriesSettingsPage: React.FC = () => {
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editCategoryName, setEditCategoryName] = useState('');
   const expenseCategories = categoriesQuery.data ?? [];
-
-  if (!isCounterAuthenticated) {
-    return (
-      <div className="flex items-center justify-center min-h-[80vh] p-4">
-        <div className="text-center">
-          <p className="text-muted-foreground mb-4">Please login via Counter Dashboard first</p>
-          <button onClick={() => router.push('/counter')} className="px-4 py-2 rounded-lg gradient-primary text-primary-foreground font-medium text-sm">Go to Counter</button>
-        </div>
-      </div>
-    );
-  }
 
   const handleAddExpenseCategory = (e: React.FormEvent) => {
     e.preventDefault();

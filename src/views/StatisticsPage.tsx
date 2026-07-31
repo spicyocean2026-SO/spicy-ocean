@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon, Calendar, Palmtree } from 'lucide-react';
 import { useRestaurant } from '@/context/RestaurantContext';
-import { useRouter } from 'next/navigation';
+import PinGate from '@/components/PinGate';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, Legend, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 type FilterPeriod = 'today' | 'week' | 'month' | 'custom';
@@ -57,7 +57,6 @@ const csvCell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
 
 const StatisticsPage: React.FC = () => {
   const { isCounterAuthenticated, settings } = useRestaurant();
-  const router = useRouter();
   const [period, setPeriod] = useState<FilterPeriod>('today');
   const [stats, setStats] = useState<Stats | null>(null);
   const [payments, setPayments] = useState<PaymentStats | null>(null);
@@ -175,21 +174,11 @@ const StatisticsPage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  if (!isCounterAuthenticated) {
-    return (
-      <div className="flex items-center justify-center min-h-[80vh] p-4">
-        <div className="text-center">
-          <p className="text-muted-foreground mb-4">Please login via Counter Dashboard first</p>
-          <button onClick={() => router.push('/counter')} className="px-4 py-2 rounded-lg gradient-primary text-primary-foreground font-medium text-sm">Go to Counter</button>
-        </div>
-      </div>
-    );
-  }
-
   const totalRevenue = stats ? withTax(stats.revenue) : 0;
   const hasData = !!stats && stats.totalOrders > 0;
 
   return (
+    <PinGate>
     <div className="p-4 md:p-6 max-w-6xl mx-auto">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div>
@@ -407,6 +396,7 @@ const StatisticsPage: React.FC = () => {
         </>
       )}
     </div>
+    </PinGate>
   );
 };
 

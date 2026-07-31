@@ -54,6 +54,7 @@ import type { ExpenseCreateRequest, ExpenseUpdateRequest, ExpenseQueryInput } fr
 import type { ExpenseResponse, ExpenseListResponse } from "@/lib/types/expense";
 import type { BudgetResponse } from "@/lib/types/budget";
 import type { ExpenseCategory } from "@/lib/types/expenseCategory";
+import PinGate from "@/components/PinGate";
 
 const PAYMENT_METHODS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque"] as const;
 const STATUS_OPTIONS = ["all", "paid", "pending"] as const;
@@ -484,6 +485,7 @@ const ExpensesPage: React.FC = () => {
   ];
 
   return (
+    <PinGate>
     <div className="p-4 md:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -644,6 +646,19 @@ const ExpensesPage: React.FC = () => {
                   );
                 })}
               </tbody>
+              {tableItems.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-primary/40 bg-primary/[0.08]">
+                    <td colSpan={6} className="p-3 text-right font-semibold">
+                      Grand Total ({tableItems.length} items)
+                    </td>
+                    <td className="p-3 text-right text-base font-bold text-primary">
+                      {inr(tableItems.reduce((sum, item) => sum + item.totalCost, 0))}
+                    </td>
+                    <td colSpan={2}></td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
           <div className="flex items-center justify-between mt-4 text-xs text-muted-foreground">
@@ -795,6 +810,7 @@ const ExpensesPage: React.FC = () => {
         </DialogContent>
       </Dialog>
     </div>
+    </PinGate>
   );
 };
 

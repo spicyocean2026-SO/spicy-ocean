@@ -24,8 +24,16 @@ export async function GET(request: Request) {
     if (type) filter.type = type;
     const table = sp.get("table");
     if (table) filter.tableNumber = Number(table);
+    const resortId = sp.get("resortId");
+    if (resortId) filter.resortId = resortId;
     const from = sp.get("from");
-    if (from) filter.createdAt = { $gte: new Date(from) };
+    const to = sp.get("to");
+    if (from || to) {
+      const range: Record<string, Date> = {};
+      if (from) range.$gte = new Date(from);
+      if (to) range.$lt = new Date(to);
+      filter.createdAt = range;
+    }
 
     const orders = await Order.find(filter as any).sort({ createdAt: 1 });
     return NextResponse.json(orders.map(serializeOrder));
@@ -38,6 +46,8 @@ export async function GET(request: Request) {
 const createSchema = z.object({
   type: z.enum(["DINE_IN", "TAKE_AWAY", "TEA_SNACKS", "RESORT_TAKE_AWAY"]),
   tableNumber: z.number().int().optional(),
+  resortId: z.string().optional(),
+  resortName: z.string().optional(),
   orderId: z.string().optional(),
   items: z
     .array(
@@ -65,7 +75,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    const { type, tableNumber = 0, orderId, items } = parsed.data;
+    const { type, tableNumber = 0, resortId, resortName, orderId, items } = parsed.data;
     await connectDB();
 
     let order = null;
@@ -98,6 +108,8 @@ export async function POST(request: Request) {
         orderNo: makeOrderNo(type),
         type,
         tableNumber,
+        resortId: resortId ?? "",
+        resortName: resortName ?? "",
         items: items.map((i) => ({ ...i, status: "added", batch: 1 })),
       });
     }

@@ -19,9 +19,18 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // A resort-owner session with no resort attached is stale (e.g. signed
+  // before this field existed, or their resort was deleted) — force re-login
+  // rather than looping between defaultPathForRole and canAccess.
+  if (session && session.role === "resort_owner" && !session.resortSlug && !isAuthPage) {
+    const res = NextResponse.redirect(new URL("/login", req.url));
+    res.cookies.delete(COOKIE_NAME);
+    return res;
+  }
+
   // Signed-in users shouldn't see login/signup — send them to their home page.
   if (session && isAuthPage) {
-    return NextResponse.redirect(new URL(defaultPathForRole(session.role as Role), req.url));
+    return NextResponse.redirect(new URL(defaultPathForRole(session.role as Role, session.resortSlug), req.url));
   }
 
   // Everything else requires a session; bounce to login otherwise.
@@ -32,8 +41,8 @@ export async function proxy(req: NextRequest) {
   // Signed in: enforce role-based access to app routes.
   if (session && !isAuthPage) {
     const role = session.role as Role | undefined;
-    if (!canAccess(role, pathname)) {
-      return NextResponse.redirect(new URL(defaultPathForRole(role), req.url));
+    if (!canAccess(role, pathname, session.resortSlug)) {
+      return NextResponse.redirect(new URL(defaultPathForRole(role, session.resortSlug), req.url));
     }
   }
 

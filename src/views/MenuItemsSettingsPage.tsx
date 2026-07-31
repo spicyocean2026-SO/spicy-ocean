@@ -7,15 +7,13 @@ import { toast } from 'sonner';
 import { useRestaurant } from '@/context/RestaurantContext';
 import { getFoodType } from '@/lib/foodType';
 import { DEFAULT_CATEGORIES, withSpecialCategory } from '@/lib/categories';
-import { useRouter } from 'next/navigation';
 
 const defaultCategories = DEFAULT_CATEGORIES;
 const foodTypeOptions = ['VEG', 'NON_VEG'] as const;
 const dietFilters = ['All', 'Veg', 'Non-Veg'] as const;
 
 const MenuItemsSettingsPage: React.FC = () => {
-  const { isCounterAuthenticated, menuItems, addMenuItem, updateMenuItem, deleteMenuItem } = useRestaurant();
-  const router = useRouter();
+  const { menuItems, addMenuItem, updateMenuItem, deleteMenuItem } = useRestaurant();
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState(defaultCategories[0]);
@@ -42,17 +40,6 @@ const MenuItemsSettingsPage: React.FC = () => {
     updateMenuItem(id, { name: editName.trim(), price: p, foodType: editFoodType });
     cancelEdit();
   };
-
-  if (!isCounterAuthenticated) {
-    return (
-      <div className="flex items-center justify-center min-h-[80vh] p-4">
-        <div className="text-center">
-          <p className="text-muted-foreground mb-4">Please login via Counter Dashboard first</p>
-          <button onClick={() => router.push('/counter')} className="px-4 py-2 rounded-lg gradient-primary text-primary-foreground font-medium text-sm">Go to Counter</button>
-        </div>
-      </div>
-    );
-  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

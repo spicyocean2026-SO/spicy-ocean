@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, ReceiptText, BarChart3, LogOut, FileText, PackageOpen, Coffee, Palmtree, Loader2 } from 'lucide-react';
+import { ReceiptText, BarChart3, FileText, PackageOpen, Coffee, Palmtree, Loader2 } from 'lucide-react';
 import { useRestaurant, TableOrder } from '@/context/RestaurantContext';
 import OrderCard from '@/components/OrderCard';
 import BillModal from '@/components/BillModal';
@@ -51,11 +51,7 @@ function closedFrom(period: ClosedPeriod): Date | null {
 }
 
 const CounterPage: React.FC = () => {
-  const {
-    isCounterAuthenticated, authenticateCounter, logoutCounter,
-    activeOrders, refreshOrders, settings, getNextInvoice,
-  } = useRestaurant();
-  const [pin, setPin] = useState('');
+  const { activeOrders, refreshOrders, settings, getNextInvoice } = useRestaurant();
   const [activeTab, setActiveTab] = useState<'orders' | 'closed' | 'summary'>('orders');
   const [checkout, setCheckout] = useState<{ order: TableOrder; invoice: string } | null>(null);
   const [viewBill, setViewBill] = useState<{ order: TableOrder; invoice: string } | null>(null);
@@ -78,49 +74,7 @@ const CounterPage: React.FC = () => {
     }
   }, [closedPeriod, closedType]);
 
-  useEffect(() => { if (isCounterAuthenticated && activeTab === 'closed') fetchClosed(); }, [activeTab, isCounterAuthenticated, fetchClosed]);
-
-  if (!isCounterAuthenticated) {
-    return (
-      <div className="flex items-center justify-center min-h-[80vh] p-4">
-        <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-          className="bg-card rounded-2xl border border-border p-8 w-full max-w-sm shadow-lg">
-          <div className="flex flex-col items-center mb-6">
-            <div className="w-16 h-16 rounded-full gradient-primary flex items-center justify-center mb-4">
-              <Lock className="w-7 h-7 text-primary-foreground" />
-            </div>
-            <h2 className="text-xl font-bold text-foreground">Counter Login</h2>
-            <p className="text-sm text-muted-foreground">Enter 4-digit PIN</p>
-          </div>
-          <div className="flex justify-center gap-3 mb-6">
-            {[0, 1, 2, 3].map(i => (
-              <div key={i} className={`w-12 h-14 rounded-xl border-2 flex items-center justify-center text-xl font-bold ${pin.length > i ? 'border-primary bg-primary/5 text-foreground' : 'border-border text-transparent'}`}>
-                {pin[i] || '•'}
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-3 gap-2 mb-4">
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, null, 0, 'del'].map((key, idx) => (
-              <button key={idx} onClick={() => {
-                if (key === null) return;
-                if (key === 'del') { setPin(p => p.slice(0, -1)); return; }
-                setPin(prev => {
-                  if (prev.length >= 4) return prev;
-                  const newPin = prev + key;
-                  if (newPin.length === 4) {
-                    setTimeout(() => { const ok = authenticateCounter(newPin); if (!ok) setPin(''); }, 120);
-                  }
-                  return newPin;
-                });
-              }} className={`h-12 rounded-xl font-semibold text-lg transition-colors ${key === null ? '' : 'bg-muted hover:bg-primary/10 text-foreground active:bg-primary/20'}`}>
-                {key === 'del' ? '⌫' : key === null ? '' : key}
-              </button>
-            ))}
-          </div>
-        </motion.div>
-      </div>
-    );
-  }
+  useEffect(() => { if (activeTab === 'closed') fetchClosed(); }, [activeTab, fetchClosed]);
 
   const orders = activeOrders.filter((o) => o.items.length > 0);
   const totalRevenue = orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0), 0);
@@ -141,9 +95,6 @@ const CounterPage: React.FC = () => {
           </h2>
           <p className="text-sm text-muted-foreground mt-1">Admin panel</p>
         </div>
-        <button onClick={logoutCounter} className="p-2 rounded-lg bg-muted hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors">
-          <LogOut className="w-5 h-5" />
-        </button>
       </div>
 
       <div className="flex gap-2 mb-6">

@@ -6,6 +6,7 @@ import { AlertCircle, Eye, EyeOff, KeyRound, Loader2, UserPlus } from "lucide-re
 import { toast } from "sonner";
 import { AuthShell } from "@/components/AuthShell";
 import { ROLES, Role } from "@/lib/roles";
+import { useResorts } from "@/hooks/useResorts";
 
 const SignupView: React.FC = () => {
   const router = useRouter();
@@ -13,7 +14,11 @@ const SignupView: React.FC = () => {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [role, setRole] = useState<Role>("server");
+  const [resortId, setResortId] = useState("");
   const [creationPassword, setCreationPassword] = useState("");
+  const isResortOwner = role === "resort_owner";
+  const { data: resorts, isLoading: resortsLoading } = useResorts();
+  const activeResorts = (resorts ?? []).filter((r) => r.status === "active");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showCreationPassword, setShowCreationPassword] = useState(false);
@@ -30,12 +35,24 @@ const SignupView: React.FC = () => {
       toast.error(message);
       return;
     }
+    if (isResortOwner && !resortId) {
+      const message = "Please select a resort";
+      setError(message);
+      toast.error(message);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password, creationPassword, role }),
+        body: JSON.stringify({
+          username,
+          password,
+          creationPassword,
+          role,
+          resortId: isResortOwner ? resortId : undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Signup failed");
@@ -116,6 +133,31 @@ const SignupView: React.FC = () => {
             </select>
           </div>
         </div>
+
+        {isResortOwner && (
+          <div className="space-y-2">
+            <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="signup-resort">
+              Resort
+            </label>
+            <select
+              id="signup-resort"
+              value={resortId}
+              onChange={(e) => setResortId(e.target.value)}
+              required
+              className="h-12 w-full rounded-2xl border border-orange-100 bg-orange-50/50 px-4 py-3 text-sm text-foreground outline-none transition-all focus:border-primary focus:bg-white focus:ring-4 focus:ring-orange-100"
+            >
+              <option value="">{resortsLoading ? "Loading resorts…" : "Select a resort"}</option>
+              {activeResorts.map((r) => (
+                <option key={r._id} value={r._id}>
+                  {r.resortName}
+                </option>
+              ))}
+            </select>
+            {!resortsLoading && activeResorts.length === 0 && (
+              <p className="text-xs text-muted-foreground">No resorts yet — ask an owner to add one under Settings → Resorts.</p>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2">
           <label className="text-sm font-semibold text-[#2b1a10]" htmlFor="signup-password">

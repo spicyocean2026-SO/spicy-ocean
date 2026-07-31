@@ -15,9 +15,11 @@ export interface SessionPayload extends JWTPayload {
   sub: string; // user id
   username: string;
   role?: string;
+  resortId?: string;
+  resortSlug?: string;
 }
 
-export async function signSession(payload: { sub: string; username: string; role?: string }): Promise<string> {
+export async function signSession(payload: { sub: string; username: string; role?: string; resortId?: string; resortSlug?: string }): Promise<string> {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()

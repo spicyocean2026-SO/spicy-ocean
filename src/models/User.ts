@@ -1,4 +1,5 @@
 import mongoose, { Schema, InferSchemaType, Model } from "mongoose";
+import { ALL_ROLES } from "@/lib/roles";
 
 const UserSchema = new Schema(
   {
@@ -13,9 +14,11 @@ const UserSchema = new Schema(
     passwordHash: { type: String, required: true },
     role: {
       type: String,
-      enum: ["owner", "cashier", "server", "kitchen"],
+      enum: ALL_ROLES,
       default: "server",
     },
+    // Only set for role "resort_owner" — the resort this account manages.
+    resortId: { type: Schema.Types.ObjectId, ref: "Resort", default: null },
   },
   { timestamps: true }
 );

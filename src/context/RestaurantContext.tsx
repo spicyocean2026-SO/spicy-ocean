@@ -26,6 +26,8 @@ export interface TableOrder {
   orderId?: string;
   orderNo?: string;
   tableNumber: number;
+  resortId?: string;
+  resortName?: string;
   items: OrderItem[];
   paymentStatus: 'pending' | 'paid';
   createdAt: string | Date;
@@ -84,7 +86,7 @@ interface RestaurantContextType {
   ordersLoading: boolean;
   getTableOrder: (tableNumber: number) => TableOrder | undefined;
   refreshOrders: () => Promise<void>;
-  placeOrder: (input: { type: TableOrder['type']; tableNumber?: number; orderId?: string; items: CartLine[] }) => Promise<TableOrder | null>;
+  placeOrder: (input: { type: TableOrder['type']; tableNumber?: number; resortId?: string; resortName?: string; orderId?: string; items: CartLine[] }) => Promise<TableOrder | null>;
   updateItemStatus: (orderId: string, menuItemId: string, status: OrderItem['status']) => Promise<void>;
   updateItemQuantity: (orderId: string, menuItemId: string, quantity: number) => Promise<void>;
   markItemsPrinted: (orderId: string, menuItemIds: string[]) => Promise<void>;
@@ -126,6 +128,8 @@ function mapOrder(o: any): TableOrder {
     orderId: o.orderId,
     orderNo: o.orderNo,
     tableNumber: o.tableNumber,
+    resortId: o.resortId || undefined,
+    resortName: o.resortName || undefined,
     paymentStatus: o.paymentStatus,
     createdAt: o.createdAt,
     type: o.type,
@@ -417,12 +421,12 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     [activeOrders]
   );
 
-  const placeOrder: RestaurantContextType['placeOrder'] = async ({ type, tableNumber = 0, orderId, items }) => {
+  const placeOrder: RestaurantContextType['placeOrder'] = async ({ type, tableNumber = 0, resortId, resortName, orderId, items }) => {
     if (items.length === 0) { toast.error('Add at least one item'); return null; }
     const res = await fetch('/api/orders', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        type, tableNumber, orderId,
+        type, tableNumber, resortId, resortName, orderId,
         items: items.map((c) => ({
           menuItemId: c.menuItem.id, name: c.menuItem.name, price: c.menuItem.price,
           category: c.menuItem.category, quantity: c.quantity,

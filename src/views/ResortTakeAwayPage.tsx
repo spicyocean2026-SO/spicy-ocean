@@ -6,7 +6,7 @@ import TakeAwayFlow from '@/components/TakeAwayFlow';
 import { applyResortPricing } from '@/lib/resortPricing';
 
 const ResortTakeAwayPage: React.FC = () => (
-  <TakeAwayFlow orderType="RESORT_TAKE_AWAY" title="Resort Take Away" icon={Palmtree} applyPricing={applyResortPricing} dietFilter />
+  <TakeAwayFlow orderType="RESORT_TAKE_AWAY" title="Resort Take Away" icon={Palmtree} applyPricing={applyResortPricing} dietFilter resortSelector />
 );
 
 export default ResortTakeAwayPage;

@@ -1,12 +1,36 @@
 import mongoose from "mongoose";
 import { Expense } from "@/models/Expense";
 import { connectDB } from "@/lib/mongodb";
-import { ExpenseCreateInput, ExpenseQueryInput } from "@/lib/validators/expense";
+import { ExpenseCreateInput, ExpenseQueryInput, ExpenseUpdateInput } from "@/lib/validators/expense";
 import { Budget } from "@/models/Budget";
 import { syncBudgetForMonth } from "@/lib/services/budgetService";
 
 function objectId(value: string) {
   return mongoose.Types.ObjectId.isValid(value) ? new mongoose.Types.ObjectId(value) : null;
+}
+
+function dayRange(year: number, month: number, day: number) {
+  if (!year || !month || !day || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const start = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(start.getTime())) return null;
+  const end = new Date(Date.UTC(year, month - 1, day + 1));
+  return { $gte: start, $lt: end };
+}
+
+// Lets the search box also match a typed date — accepts ISO (2026-07-28),
+// dd-mm-yyyy (28-07-2026) and the m/d/yyyy shown in the table (7/28/2026).
+function parseSearchDateMatch(raw: string) {
+  const value = raw.trim();
+  const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) return dayRange(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  const dashDMY = value.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  if (dashDMY) return dayRange(Number(dashDMY[3]), Number(dashDMY[2]), Number(dashDMY[1]));
+
+  const slashMDY = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (slashMDY) return dayRange(Number(slashMDY[3]), Number(slashMDY[1]), Number(slashMDY[2]));
+
+  return null;
 }
 
 function normalizeToDayStart(date: Date) {
@@ -19,7 +43,7 @@ function recomputeParentTotal(parent: any) {
     .reduce((sum: number, item: any) => sum + (item.totalCost || 0), 0);
 }
 
-function toExpenseResponse(parentDate: Date, parentId: string, item: any, categoryDoc: any, supplierDoc: any) {
+function toExpenseResponse(parentDate: Date, parentId: string, item: any, categoryDoc: any) {
   return {
     id: String(item._id),
     batchId: parentId,
@@ -31,7 +55,6 @@ function toExpenseResponse(parentDate: Date, parentId: string, item: any, catego
     unit: item.unit,
     costPerUnit: item.costPerUnit,
     totalCost: item.totalCost,
-    supplier: supplierDoc ? { id: String(supplierDoc._id), supplierName: supplierDoc.supplierName } : null,
     invoiceNumber: item.invoiceNumber,
     paymentMethod: item.paymentMethod,
     status: item.status,
@@ -41,7 +64,20 @@ function toExpenseResponse(parentDate: Date, parentId: string, item: any, catego
   };
 }
 
-function buildNewItem(data: ExpenseCreateInput, userId?: string) {
+type NewItemFields = {
+  itemName?: string;
+  category?: string;
+  subcategory?: string;
+  quantity?: number;
+  unit?: string;
+  costPerUnit?: number;
+  invoiceNumber?: string;
+  paymentMethod?: string;
+  status?: string;
+  notes?: string;
+};
+
+function buildNewItem(data: NewItemFields, userId?: string) {
   return {
     itemName: data.itemName,
     category: new mongoose.Types.ObjectId(data.category),
@@ -50,7 +86,6 @@ function buildNewItem(data: ExpenseCreateInput, userId?: string) {
     unit: data.unit,
     costPerUnit: data.costPerUnit,
     totalCost: data.quantity * data.costPerUnit,
-    supplier: new mongoose.Types.ObjectId(data.supplier),
     invoiceNumber: data.invoiceNumber,
     paymentMethod: data.paymentMethod,
     status: data.status,
@@ -82,14 +117,11 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
     const id = objectId(params.category);
     if (id) itemMatch["items.category"] = id;
   }
-  if (params.supplier) {
-    const id = objectId(params.supplier);
-    if (id) itemMatch["items.supplier"] = id;
-  }
   if (params.status) {
     itemMatch["items.status"] = params.status;
   }
 
+  const searchDateMatch = params.search ? parseSearchDateMatch(params.search) : null;
   const searchMatch: Record<string, any> | null = params.search
     ? {
         $or: [
@@ -97,7 +129,7 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
           { "items.invoiceNumber": { $regex: params.search, $options: "i" } },
           { "items.notes": { $regex: params.search, $options: "i" } },
           { "categoryDoc.name": { $regex: params.search, $options: "i" } },
-          { "supplierDoc.supplierName": { $regex: params.search, $options: "i" } },
+          ...(searchDateMatch ? [{ date: searchDateMatch }] : []),
         ],
       }
     : null;
@@ -118,24 +150,15 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
     { $match: itemMatch },
     {
       $lookup: {
-        from: "categories",
+        from: "expense-categories",
         localField: "items.category",
         foreignField: "_id",
         as: "categoryDoc",
       },
     },
     {
-      $lookup: {
-        from: "suppliers",
-        localField: "items.supplier",
-        foreignField: "_id",
-        as: "supplierDoc",
-      },
-    },
-    {
       $set: {
         categoryDoc: { $arrayElemAt: ["$categoryDoc", 0] },
-        supplierDoc: { $arrayElemAt: ["$supplierDoc", 0] },
       },
     },
   ];
@@ -148,7 +171,7 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
           { $sort: { [sortField]: sortDirection, "items._id": -1 } },
           { $skip: (params.page - 1) * params.limit },
           { $limit: params.limit },
-          { $project: { _id: 1, date: 1, items: 1, categoryDoc: 1, supplierDoc: 1 } },
+          { $project: { _id: 1, date: 1, items: 1, categoryDoc: 1 } },
         ],
         totalCount: [{ $count: "count" }],
       },
@@ -160,7 +183,7 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
   const totalCount = result[0]?.totalCount?.[0]?.count ?? 0;
 
   const items = data.map((doc: any) =>
-    toExpenseResponse(doc.date, String(doc._id), doc.items, doc.categoryDoc, doc.supplierDoc)
+    toExpenseResponse(doc.date, String(doc._id), doc.items, doc.categoryDoc)
   );
   const summary = await buildExpenseSummary();
   return {
@@ -185,42 +208,35 @@ export async function fetchExpenseById(itemId: string) {
     { $match: { "items._id": itemObjectId } },
     {
       $lookup: {
-        from: "categories",
+        from: "expense-categories",
         localField: "items.category",
         foreignField: "_id",
         as: "categoryDoc",
       },
     },
     {
-      $lookup: {
-        from: "suppliers",
-        localField: "items.supplier",
-        foreignField: "_id",
-        as: "supplierDoc",
-      },
-    },
-    {
       $set: {
         categoryDoc: { $arrayElemAt: ["$categoryDoc", 0] },
-        supplierDoc: { $arrayElemAt: ["$supplierDoc", 0] },
       },
     },
   ]);
   const doc = result[0];
   if (!doc) return null;
-  return toExpenseResponse(doc.date, String(doc._id), doc.items, doc.categoryDoc, doc.supplierDoc);
+  return toExpenseResponse(doc.date, String(doc._id), doc.items, doc.categoryDoc);
 }
 
-export async function createExpense(data: ExpenseCreateInput, userId?: string) {
+// Writes every item for the batch into the single document that represents
+// its date — one findOne+save for the whole batch, not one per item, so
+// concurrent items never race to create duplicate date documents.
+export async function createExpenseBatch(data: ExpenseCreateInput, userId?: string) {
   await connectDB();
   if (!(data.date instanceof Date) || Number.isNaN(data.date.getTime())) {
     throw new Error("Invalid date provided for expense");
   }
-  if (!mongoose.Types.ObjectId.isValid(data.category)) {
-    throw new Error("Invalid category id");
-  }
-  if (!mongoose.Types.ObjectId.isValid(data.supplier)) {
-    throw new Error("Invalid supplier id");
+  for (const item of data.items) {
+    if (!mongoose.Types.ObjectId.isValid(item.category)) {
+      throw new Error("Invalid category id");
+    }
   }
 
   const day = normalizeToDayStart(data.date);
@@ -229,20 +245,31 @@ export async function createExpense(data: ExpenseCreateInput, userId?: string) {
     parent = new Expense({ date: day, totalCost: 0, items: [] });
   }
 
-  parent.items.push(buildNewItem(data, userId) as any);
+  const shared = {
+    invoiceNumber: data.invoiceNumber,
+    paymentMethod: data.paymentMethod,
+    status: data.status,
+    notes: data.notes,
+  };
+  const startIndex = parent.items.length;
+  data.items.forEach((item) => {
+    parent.items.push(buildNewItem({ ...item, ...shared }, userId) as any);
+  });
   recomputeParentTotal(parent);
   await parent.save();
 
-  const newItem = parent.items[parent.items.length - 1];
+  const savedItems = parent.items.slice(startIndex);
   try {
     await syncBudgetForMonth(day.getUTCFullYear(), day.getUTCMonth() + 1);
   } catch (err) {
     console.error("syncBudgetForMonth failed:", err instanceof Error ? err.message : err);
   }
-  return fetchExpenseById(String(newItem._id));
+
+  const results = await Promise.all(savedItems.map((item: any) => fetchExpenseById(String(item._id))));
+  return results.filter(Boolean);
 }
 
-export async function updateExpense(id: string, data: ExpenseCreateInput, userId?: string) {
+export async function updateExpense(id: string, data: ExpenseUpdateInput, userId?: string) {
   await connectDB();
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
   const itemObjectId = new mongoose.Types.ObjectId(id);
@@ -263,7 +290,6 @@ export async function updateExpense(id: string, data: ExpenseCreateInput, userId
       unit: data.unit,
       costPerUnit: data.costPerUnit,
       totalCost: data.quantity * data.costPerUnit,
-      supplier: new mongoose.Types.ObjectId(data.supplier),
       invoiceNumber: data.invoiceNumber,
       paymentMethod: data.paymentMethod,
       status: data.status,
@@ -333,7 +359,7 @@ export async function buildExpenseSummary() {
     { $match: { "items.deletedAt": null } },
     {
       $lookup: {
-        from: "categories",
+        from: "expense-categories",
         localField: "items.category",
         foreignField: "_id",
         as: "categoryDoc",

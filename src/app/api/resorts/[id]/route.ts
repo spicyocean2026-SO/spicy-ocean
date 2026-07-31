@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/session";
-import { getCategoryById, updateCategory, deleteCategory } from "@/lib/services/categoryService";
-import { categorySchema } from "@/lib/validators/category";
+import { getResortById, updateResort, deleteResort } from "@/lib/services/resortService";
+import { resortSchema } from "@/lib/validators/resort";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,12 +15,12 @@ export async function GET(
     if ("response" in auth) return auth.response;
 
     const { id } = await params;
-    const category = await getCategoryById(id);
-    if (!category) return NextResponse.json({ error: "Category not found." }, { status: 404 });
-    return NextResponse.json(category);
+    const resort = await getResortById(id);
+    if (!resort) return NextResponse.json({ error: "Resort not found." }, { status: 404 });
+    return NextResponse.json(resort);
   } catch (error) {
-    console.error("GET /api/categories/:id failed:", error);
-    return NextResponse.json({ error: "Could not load category." }, { status: 500 });
+    console.error("GET /api/resorts/:id failed:", error);
+    return NextResponse.json({ error: "Could not load resort." }, { status: 500 });
   }
 }
 
@@ -33,18 +33,18 @@ export async function PUT(
     if ("response" in auth) return auth.response;
 
     const payload = await request.json();
-    const parsed = categorySchema.safeParse(payload);
+    const parsed = resortSchema.safeParse(payload);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
     }
 
     const { id } = await params;
-    const category = await updateCategory(id, parsed.data);
-    if (!category) return NextResponse.json({ error: "Category not found." }, { status: 404 });
-    return NextResponse.json(category);
+    const resort = await updateResort(id, parsed.data);
+    if (!resort) return NextResponse.json({ error: "Resort not found." }, { status: 404 });
+    return NextResponse.json(resort);
   } catch (error) {
-    console.error("PUT /api/categories/:id failed:", error);
-    return NextResponse.json({ error: "Could not update category." }, { status: 500 });
+    console.error("PUT /api/resorts/:id failed:", error);
+    return NextResponse.json({ error: "Could not update resort." }, { status: 500 });
   }
 }
 
@@ -57,10 +57,10 @@ export async function DELETE(
     if ("response" in auth) return auth.response;
 
     const { id } = await params;
-    await deleteCategory(id);
+    await deleteResort(id);
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("DELETE /api/categories/:id failed:", error);
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not delete category." }, { status: 500 });
+    console.error("DELETE /api/resorts/:id failed:", error);
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not delete resort." }, { status: 500 });
   }
 }

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { User, Pencil, Check, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import PinGate from "@/components/PinGate";
 
 interface ProfileData {
   firstName: string;
@@ -126,6 +127,7 @@ const PersonalInfoPage: React.FC = () => {
     setDraft((d) => ({ ...d, [k]: v }));
 
   return (
+    <PinGate>
     <div className="p-4 md:p-6 max-w-3xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-2xl font-bold text-foreground flex items-center gap-2">
@@ -217,6 +219,7 @@ const PersonalInfoPage: React.FC = () => {
         </p>
       )}
     </div>
+    </PinGate>
   );
 };
 

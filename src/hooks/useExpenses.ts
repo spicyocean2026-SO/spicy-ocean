@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { buildQueryString, fetcher } from "@/lib/api";
-import type { ExpenseCreateInput, ExpenseQueryInput, ExpenseCreateRequest } from "@/lib/validators/expense";
+import type { ExpenseQueryInput, ExpenseCreateRequest, ExpenseUpdateRequest } from "@/lib/validators/expense";
 import type { ExpenseListResponse } from "@/lib/types/expense";
 
 export function useExpenses(filters: ExpenseQueryInput) {
@@ -34,7 +34,7 @@ export function useCreateExpense() {
 
 export function useUpdateExpense() {
   const queryClient = useQueryClient();
-  return useMutation<unknown, Error, { id: string; payload: ExpenseCreateRequest }>({
+  return useMutation<unknown, Error, { id: string; payload: ExpenseUpdateRequest }>({
     mutationFn: (args) =>
       fetcher<unknown>(`/api/expenses/${args.id}`, {
         method: "PUT",

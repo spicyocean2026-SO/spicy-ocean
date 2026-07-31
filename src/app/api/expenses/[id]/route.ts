@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/session";
 import { fetchExpenseById, updateExpense, softDeleteExpense } from "@/lib/services/expenseService";
-import { expenseCreateSchema } from "@/lib/validators/expense";
+import { expenseUpdateSchema } from "@/lib/validators/expense";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +35,7 @@ export async function PUT(
     if ("response" in auth) return auth.response;
 
     const payload = await request.json();
-    const parsed = expenseCreateSchema.safeParse(payload);
+    const parsed = expenseUpdateSchema.safeParse(payload);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid input" },

@@ -3,13 +3,12 @@ import mongoose, { Schema, InferSchemaType, Model } from "mongoose";
 const ExpenseItemSchema = new Schema(
   {
     itemName: { type: String, required: true, trim: true },
-    category: { type: Schema.Types.ObjectId, ref: "Category", required: true },
+    category: { type: Schema.Types.ObjectId, ref: "ExpenseCategory", required: true },
     subcategory: { type: String, trim: true, default: "" },
     quantity: { type: Number, required: true, min: 0, default: 0 },
     unit: { type: String, required: true, trim: true, default: "Unit" },
     costPerUnit: { type: Number, required: true, min: 0, default: 0 },
     totalCost: { type: Number, required: true, min: 0, default: 0 },
-    supplier: { type: Schema.Types.ObjectId, ref: "Supplier", required: true },
     invoiceNumber: { type: String, trim: true, default: "" },
     paymentMethod: {
       type: String,

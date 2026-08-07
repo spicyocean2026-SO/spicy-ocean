@@ -17,7 +17,7 @@ const mainNav = [
   { path: '/', label: 'Dine-In', icon: UtensilsCrossed },
   { path: '/takeaway', label: 'Take Away', icon: PackageOpen },
   { path: '/resort-takeaway', label: 'Resort Take Away', icon: Palmtree },
-  { path: '/tea-snacks', label: 'Tea & Snacks', icon: Coffee },
+  // { path: '/tea-snacks', label: 'Tea & Snacks', icon: Coffee },
   { path: '/kitchen', label: 'Kitchen', icon: ChefHat },
   { path: '/counter', label: 'Counter', icon: ReceiptText },
 ];

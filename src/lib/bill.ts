@@ -18,6 +18,24 @@ export interface BillTotals {
   grandTotal: number;
 }
 
+// The kitchen prints each re-order of an item as its own line (see the order
+// items API), so a table's running order can hold several lines for the same
+// menu item across batches/rounds. The customer invoice should read as one
+// line per item with the combined quantity — this collapses those lines.
+export function mergeBillItems<T extends { menuItem: { id: string }; quantity: number }>(items: T[]): T[] {
+  const merged = new Map<string, T>();
+  for (const item of items) {
+    const key = item.menuItem.id;
+    const existing = merged.get(key);
+    if (existing) {
+      merged.set(key, { ...existing, quantity: existing.quantity + item.quantity } as T);
+    } else {
+      merged.set(key, item);
+    }
+  }
+  return Array.from(merged.values());
+}
+
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export function computeBill(

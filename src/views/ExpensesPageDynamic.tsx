@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Wallet,
@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   Receipt,
   Filter,
+  Upload,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,7 @@ import { toast } from "sonner";
 import { buildQueryString, fetcher } from "@/lib/api";
 import { useBudget } from "@/hooks/useBudget";
 import { useUpdateBudget } from "@/hooks/useBudgetActions";
-import { useExpenseCategories } from "@/hooks/useExpenseCategories";
+import { useCreateExpenseCategory, useExpenseCategories } from "@/hooks/useExpenseCategories";
 import { useCreateExpense, useDeleteExpense, useExpenses, useUpdateExpense } from "@/hooks/useExpenses";
 import type { ExpenseCreateRequest, ExpenseUpdateRequest, ExpenseQueryInput } from "@/lib/validators/expense";
 import type { ExpenseResponse, ExpenseListResponse } from "@/lib/types/expense";
@@ -58,7 +59,8 @@ import PinGate from "@/components/PinGate";
 
 const PAYMENT_METHODS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque"] as const;
 const STATUS_OPTIONS = ["all", "paid", "pending"] as const;
-const UNITS = ["Kg", "Gram", "Litre", "Packet", "Piece", "Box", "Dozen", "Bag", "Unit"];
+const UNITS = ["Kg", "Gram", "Litre", "Packet", "Piece", "Box", "Dozen", "Bag", "Unit", "Other"];
+const OTHER_CATEGORY_VALUE = "__other__";
 const CATEGORY_GROUPS = {
   Inventory: ["Chicken", "Prawns", "Fish", "Rice", "Oil", "Vegetables", "Spices", "Dairy Products", "Beverages"],
   Operations: ["Electricity", "Water", "Gas", "Internet"],
@@ -77,6 +79,14 @@ type ItemRow = {
   quantity: number;
   unit: string;
   totalCost: number;
+  // Per-item date — set when a row is imported from Excel with its own Date
+  // column. Falls back to the shared batchDate when unset.
+  date?: string;
+  // Marks rows imported from Excel — only those rows get an editable date
+  // field, since manual rows share the batch date above.
+  fromExcel?: boolean;
+  // Draft name typed when category is set to the "Other" sentinel value.
+  newCategoryName?: string;
 };
 
 const emptyItemRow: ItemRow = {
@@ -111,6 +121,9 @@ const ExpensesPage: React.FC = () => {
   const budgetQuery = useBudget();
   const budgetActions = useUpdateBudget();
   const categoriesQuery = useExpenseCategories();
+  const createCategory = useCreateExpenseCategory();
+  const excelInputRef = useRef<HTMLInputElement>(null);
+  const [importingExcel, setImportingExcel] = useState(false);
 
   const filters = useMemo<ExpenseQueryInput>(
     () => ({
@@ -186,18 +199,255 @@ const ExpensesPage: React.FC = () => {
 
   const grandTotal = items.reduce((sum, item) => sum + item.totalCost, 0);
 
+  // Accepts columns named Item/Category/Qty/Unit/"Total Cost" in any order.
+  const findHeaderIndex = (headers: string[], ...names: string[]) => {
+    const normalized = headers.map((h) => h.trim().toLowerCase());
+    for (const name of names) {
+      const idx = normalized.indexOf(name);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
+
+  // Excel serial dates count days since 1899-12-30 (Excel's epoch quirk).
+  const excelSerialToDate = (serial: number) => new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
+
+  const normalizeDateValue = (raw: unknown): string | null => {
+    if (raw instanceof Date && !isNaN(raw.getTime())) return raw.toISOString().slice(0, 10);
+    if (typeof raw === "number") {
+      const d = excelSerialToDate(raw);
+      if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    }
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const iso = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+      const dmy = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+      if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+      const parsed = new Date(trimmed);
+      if (!isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+    }
+    return null;
+  };
+
+  const resolvePaymentMethod = (raw: string): typeof PAYMENT_METHODS[number] | undefined =>
+    PAYMENT_METHODS.find((p) => p.toLowerCase() === raw.trim().toLowerCase());
+
+  const resolveStatus = (raw: string): "paid" | "pending" | undefined => {
+    const v = raw.trim().toLowerCase();
+    return v === "paid" || v === "pending" ? v : undefined;
+  };
+
+  type BatchMeta = { date?: string; paymentMethod?: typeof PAYMENT_METHODS[number]; status?: "paid" | "pending"; invoiceNumber?: string };
+
+  const applyBatchMeta = (meta: BatchMeta) => {
+    if (meta.date) setBatchDate(meta.date);
+    if (meta.paymentMethod) setBatchPaymentMethod(meta.paymentMethod);
+    if (meta.status) setBatchStatus(meta.status);
+    if (meta.invoiceNumber) setBatchInvoiceNumber(meta.invoiceNumber);
+  };
+
+  const importRowsFromExcel = async (
+    rows: { itemName: string; categoryName: string; quantity: number; unit: string; totalCost: number; date?: string }[]
+  ) => {
+    if (rows.length === 0) {
+      toast.error("No item rows found in the file");
+      return;
+    }
+
+    const existing = new Map(
+      (categoriesQuery.data ?? []).map((c) => [c.name.trim().toLowerCase(), c._id])
+    );
+    const createdNames = new Map<string, string>();
+    for (const row of rows) {
+      const key = row.categoryName.trim().toLowerCase();
+      if (!key || existing.has(key) || createdNames.has(key)) continue;
+      try {
+        const created = await createCategory.mutateAsync({ name: row.categoryName.trim() });
+        createdNames.set(key, created._id);
+      } catch {
+        // Leave unmatched — the row still imports, just without a category preselected.
+      }
+    }
+    if (createdNames.size > 0) {
+      await categoriesQuery.refetch();
+    }
+
+    const resolveCategoryId = (name: string) => {
+      const key = name.trim().toLowerCase();
+      return existing.get(key) ?? createdNames.get(key) ?? "";
+    };
+
+    const newItems: ItemRow[] = rows.map((row) => ({
+      itemName: row.itemName,
+      category: resolveCategoryId(row.categoryName),
+      quantity: row.quantity,
+      unit: row.unit.trim() || "Unit",
+      totalCost: row.totalCost,
+      date: row.date,
+      fromExcel: true,
+    }));
+
+    const distinctDates = new Set(newItems.map((item) => item.date).filter(Boolean));
+
+    setItems((prev) => {
+      const isBlank = prev.length === 1 && !prev[0].itemName && !prev[0].totalCost;
+      return isBlank ? newItems : [...prev, ...newItems];
+    });
+
+    const createdCount = createdNames.size;
+    toast.success(
+      `${newItems.length} item${newItems.length > 1 ? "s" : ""} imported from Excel` +
+        (distinctDates.size > 1 ? ` across ${distinctDates.size} dates` : "") +
+        (createdCount > 0 ? `, ${createdCount} new categor${createdCount > 1 ? "ies" : "y"} created` : "")
+    );
+  };
+
+  const handleExcelFile = async (file: File) => {
+    setImportingExcel(true);
+    try {
+      const isCsv = file.name.toLowerCase().endsWith(".csv");
+      const rows: { itemName: string; categoryName: string; quantity: number; unit: string; totalCost: number; date?: string }[] = [];
+      const meta: BatchMeta = {};
+
+      if (isCsv) {
+        const text = await file.text();
+        const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
+        if (lines.length < 2) { toast.error("No item rows found in the file"); return; }
+        const headers = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, ""));
+        const itemIdx = findHeaderIndex(headers, "item", "item name", "itemname");
+        const categoryIdx = findHeaderIndex(headers, "category");
+        const qtyIdx = findHeaderIndex(headers, "qty", "quantity");
+        const unitIdx = findHeaderIndex(headers, "unit");
+        const costIdx = findHeaderIndex(headers, "total cost", "totalcost", "total", "cost");
+        const dateIdx = findHeaderIndex(headers, "date");
+        const paymentIdx = findHeaderIndex(headers, "payment method", "payment", "paymentmethod");
+        const statusIdx = findHeaderIndex(headers, "status");
+        const invoiceIdx = findHeaderIndex(headers, "invoice", "invoice #", "invoice number", "invoicenumber");
+        for (const line of lines.slice(1)) {
+          const cells = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+          const itemName = cells[itemIdx === -1 ? 0 : itemIdx] ?? "";
+          if (!itemName.trim()) continue;
+          const rowDate = dateIdx !== -1 ? normalizeDateValue(cells[dateIdx]) ?? undefined : undefined;
+          rows.push({
+            itemName: itemName.trim(),
+            categoryName: (cells[categoryIdx === -1 ? 1 : categoryIdx] ?? "").trim(),
+            quantity: parseFloat(cells[qtyIdx === -1 ? 2 : qtyIdx] ?? "0") || 0,
+            unit: (cells[unitIdx === -1 ? 3 : unitIdx] ?? "").trim(),
+            totalCost: parseFloat(cells[costIdx === -1 ? 4 : costIdx] ?? "0") || 0,
+            date: rowDate,
+          });
+          if (!meta.date && rowDate) meta.date = rowDate;
+          if (!meta.paymentMethod && paymentIdx !== -1) meta.paymentMethod = resolvePaymentMethod(cells[paymentIdx] ?? "");
+          if (!meta.status && statusIdx !== -1) meta.status = resolveStatus(cells[statusIdx] ?? "");
+          if (!meta.invoiceNumber && invoiceIdx !== -1) meta.invoiceNumber = (cells[invoiceIdx] ?? "").trim() || undefined;
+        }
+      } else {
+        const { default: ExcelJS } = await import("exceljs");
+        const buffer = await file.arrayBuffer();
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(buffer);
+        const sheet = workbook.worksheets[0];
+        if (!sheet) { toast.error("No sheet found in the file"); return; }
+
+        const headerCells = (sheet.getRow(1).values as (string | undefined)[]) ?? [];
+        const headers = headerCells.map((v) => String(v ?? "").trim().toLowerCase());
+        const itemCol = findHeaderIndex(headers, "item", "item name", "itemname");
+        const categoryCol = findHeaderIndex(headers, "category");
+        const qtyCol = findHeaderIndex(headers, "qty", "quantity");
+        const unitCol = findHeaderIndex(headers, "unit");
+        const costCol = findHeaderIndex(headers, "total cost", "totalcost", "total", "cost");
+        const dateCol = findHeaderIndex(headers, "date");
+        const paymentCol = findHeaderIndex(headers, "payment method", "payment", "paymentmethod");
+        const statusCol = findHeaderIndex(headers, "status");
+        const invoiceCol = findHeaderIndex(headers, "invoice", "invoice #", "invoice number", "invoicenumber");
+
+        sheet.eachRow((row, rowNumber) => {
+          if (rowNumber === 1) return;
+          const cellAt = (idx: number, fallback: number) => row.getCell(idx === -1 ? fallback : idx).value;
+          const itemName = String(cellAt(itemCol, 1) ?? "").trim();
+          if (!itemName) return;
+          const rowDate = dateCol !== -1 ? normalizeDateValue(row.getCell(dateCol).value) ?? undefined : undefined;
+          rows.push({
+            itemName,
+            categoryName: String(cellAt(categoryCol, 2) ?? "").trim(),
+            quantity: parseFloat(String(cellAt(qtyCol, 3) ?? "0")) || 0,
+            unit: String(cellAt(unitCol, 4) ?? "").trim(),
+            totalCost: parseFloat(String(cellAt(costCol, 5) ?? "0")) || 0,
+            date: rowDate,
+          });
+          if (!meta.date && rowDate) meta.date = rowDate;
+          if (!meta.paymentMethod && paymentCol !== -1) meta.paymentMethod = resolvePaymentMethod(String(row.getCell(paymentCol).value ?? ""));
+          if (!meta.status && statusCol !== -1) meta.status = resolveStatus(String(row.getCell(statusCol).value ?? ""));
+          if (!meta.invoiceNumber && invoiceCol !== -1) meta.invoiceNumber = String(row.getCell(invoiceCol).value ?? "").trim() || undefined;
+        });
+      }
+
+      applyBatchMeta(meta);
+      await importRowsFromExcel(rows);
+    } catch {
+      toast.error("Unable to read that file. Use columns: Item, Category, Qty, Unit, Total Cost.");
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
+  const handleExcelInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) handleExcelFile(file);
+  };
+
+  // Groups rows by their effective date (own date if set from Excel, else
+  // the shared batchDate) so a multi-date Excel upload lands in one expense
+  // record per date instead of all under a single day.
+  const groupItemsByDate = (rows: ItemRow[]) => {
+    const groups = new Map<string, ItemRow[]>();
+    for (const row of rows) {
+      const key = row.date || batchDate;
+      const bucket = groups.get(key);
+      if (bucket) bucket.push(row);
+      else groups.set(key, [row]);
+    }
+    return groups;
+  };
+
   const handleSaveBatch = async () => {
     if (items.some((item) => !item.itemName.trim())) { toast.error("Every item needs a name"); return; }
     if (items.some((item) => !item.category)) { toast.error("Every item needs a category"); return; }
+    if (items.some((item) => item.category === OTHER_CATEGORY_VALUE && !item.newCategoryName?.trim())) {
+      toast.error("Enter a name for the new category");
+      return;
+    }
     if (items.some((item) => item.quantity <= 0)) { toast.error("Quantity must be greater than 0"); return; }
     if (items.some((item) => item.totalCost < 0)) { toast.error("Total cost cannot be negative"); return; }
 
     setSaving(true);
     try {
+      let resolvedItems = items;
+      if (items.some((item) => item.category === OTHER_CATEGORY_VALUE)) {
+        const existing = new Map((categoriesQuery.data ?? []).map((c) => [c.name.trim().toLowerCase(), c._id]));
+        const createdNames = new Map<string, string>();
+        for (const item of items) {
+          if (item.category !== OTHER_CATEGORY_VALUE) continue;
+          const key = item.newCategoryName!.trim().toLowerCase();
+          if (existing.has(key) || createdNames.has(key)) continue;
+          const created = await createCategory.mutateAsync({ name: item.newCategoryName!.trim() });
+          createdNames.set(key, created._id);
+        }
+        if (createdNames.size > 0) await categoriesQuery.refetch();
+        resolvedItems = items.map((item) => {
+          if (item.category !== OTHER_CATEGORY_VALUE) return item;
+          const key = item.newCategoryName!.trim().toLowerCase();
+          return { ...item, category: existing.get(key) ?? createdNames.get(key)! };
+        });
+      }
+
       if (selectedExpense) {
-        const [item, ...extraItems] = items;
+        const [item, ...extraItems] = resolvedItems;
         const payload: ExpenseUpdateRequest = {
-          date: batchDate,
+          date: item.date || batchDate,
           itemName: item.itemName,
           category: item.category,
           subcategory: "",
@@ -212,24 +462,28 @@ const ExpensesPage: React.FC = () => {
         await updateExpense.mutateAsync({ id: selectedExpense.id, payload });
 
         // Any rows added via "Add Item" while editing are new items, not
-        // part of the item being edited — create them on the same date.
+        // part of the item being edited — create them on their own date
+        // (each date group becomes its own request/record).
         if (extraItems.length > 0) {
-          const extraPayload: ExpenseCreateRequest = {
-            date: batchDate,
-            invoiceNumber: batchInvoiceNumber,
-            paymentMethod: batchPaymentMethod,
-            status: batchStatus,
-            notes: batchNotes,
-            items: extraItems.map((extraItem) => ({
-              itemName: extraItem.itemName,
-              category: extraItem.category,
-              subcategory: "",
-              quantity: extraItem.quantity,
-              unit: extraItem.unit,
-              costPerUnit: extraItem.quantity > 0 ? extraItem.totalCost / extraItem.quantity : extraItem.totalCost,
-            })),
-          };
-          await createExpense.mutateAsync(extraPayload);
+          const extraGroups = groupItemsByDate(extraItems);
+          for (const [date, groupItems] of extraGroups) {
+            const extraPayload: ExpenseCreateRequest = {
+              date,
+              invoiceNumber: batchInvoiceNumber,
+              paymentMethod: batchPaymentMethod,
+              status: batchStatus,
+              notes: batchNotes,
+              items: groupItems.map((extraItem) => ({
+                itemName: extraItem.itemName,
+                category: extraItem.category,
+                subcategory: "",
+                quantity: extraItem.quantity,
+                unit: extraItem.unit,
+                costPerUnit: extraItem.quantity > 0 ? extraItem.totalCost / extraItem.quantity : extraItem.totalCost,
+              })),
+            };
+            await createExpense.mutateAsync(extraPayload);
+          }
         }
 
         toast.success(
@@ -238,25 +492,32 @@ const ExpensesPage: React.FC = () => {
             : "Expense updated"
         );
       } else {
-        // One request for the whole date — the backend writes every item into
-        // that date's single record instead of creating one record per item.
-        const payload: ExpenseCreateRequest = {
-          date: batchDate,
-          invoiceNumber: batchInvoiceNumber,
-          paymentMethod: batchPaymentMethod,
-          status: batchStatus,
-          notes: batchNotes,
-          items: items.map((item) => ({
-            itemName: item.itemName,
-            category: item.category,
-            subcategory: "",
-            quantity: item.quantity,
-            unit: item.unit,
-            costPerUnit: item.quantity > 0 ? item.totalCost / item.quantity : item.totalCost,
-          })),
-        };
-        await createExpense.mutateAsync(payload);
-        toast.success(`${items.length} item${items.length > 1 ? "s" : ""} added`);
+        // One request per date — the backend writes every item sharing a
+        // date into that date's single record. Rows imported from Excel
+        // with different Date columns land in separate records here.
+        const groups = groupItemsByDate(resolvedItems);
+        for (const [date, groupItems] of groups) {
+          const payload: ExpenseCreateRequest = {
+            date,
+            invoiceNumber: batchInvoiceNumber,
+            paymentMethod: batchPaymentMethod,
+            status: batchStatus,
+            notes: batchNotes,
+            items: groupItems.map((item) => ({
+              itemName: item.itemName,
+              category: item.category,
+              subcategory: "",
+              quantity: item.quantity,
+              unit: item.unit,
+              costPerUnit: item.quantity > 0 ? item.totalCost / item.quantity : item.totalCost,
+            })),
+          };
+          await createExpense.mutateAsync(payload);
+        }
+        toast.success(
+          `${resolvedItems.length} item${resolvedItems.length > 1 ? "s" : ""} added` +
+            (groups.size > 1 ? ` across ${groups.size} dates` : "")
+        );
       }
       closeForm();
     } catch {
@@ -473,6 +734,7 @@ const ExpensesPage: React.FC = () => {
   const usedPercent = budgetAmount ? Math.min(100, Math.round((usedAmount / budgetAmount) * 100)) : 0;
 
   const navCategories = (categoriesQuery.data ?? []) as ExpenseCategory[];
+  const hasExcelItems = items.some((item) => item.fromExcel);
 
   const kpis = [
     { label: "This Month", value: inr(summary?.thisMonthExpense ?? 0), icon: Wallet, accent: "from-primary to-orange-400" },
@@ -650,10 +912,10 @@ const ExpensesPage: React.FC = () => {
                 <tfoot>
                   <tr className="border-t-2 border-primary/40 bg-primary/[0.08]">
                     <td colSpan={6} className="p-3 text-right font-semibold">
-                      Grand Total ({tableItems.length} items)
+                      Grand Total ({data?.meta.totalCount ?? 0} items)
                     </td>
                     <td className="p-3 text-right text-base font-bold text-primary">
-                      {inr(tableItems.reduce((sum, item) => sum + item.totalCost, 0))}
+                      {inr(data?.meta.totalAmount ?? 0)}
                     </td>
                     <td colSpan={2}></td>
                   </tr>
@@ -662,7 +924,12 @@ const ExpensesPage: React.FC = () => {
             </table>
           </div>
           <div className="flex items-center justify-between mt-4 text-xs text-muted-foreground">
-            <span>Showing {tableItems.length} of {data?.meta.totalCount ?? 0}</span>
+            <div className="flex flex-col gap-0.5">
+              <span>Showing {tableItems.length} of {data?.meta.totalCount ?? 0}</span>
+              <span className="font-semibold text-foreground">
+                Page Total: <span className="text-primary">{inr(tableItems.reduce((sum, item) => sum + item.totalCost, 0))}</span>
+              </span>
+            </div>
             <div className="flex gap-1">
               <Button size="sm" variant="outline" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}>Prev</Button>
               <span className="px-3 py-1.5 rounded-md bg-muted">{page} / {totalPages}</span>
@@ -710,12 +977,35 @@ const ExpensesPage: React.FC = () => {
             </div>
 
             <div className="border-t pt-4">
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center justify-between mb-1">
                 <h4 className="text-sm font-semibold text-primary">Items</h4>
-                <Button type="button" variant="outline" size="sm" onClick={addItemRow}>
-                  <Plus className="h-3.5 w-3.5 mr-1" />Add Item
-                </Button>
+                <div className="flex gap-2">
+                  <input
+                    ref={excelInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    className="hidden"
+                    onChange={handleExcelInputChange}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={importingExcel}
+                    onClick={() => excelInputRef.current?.click()}
+                  >
+                    <Upload className="h-3.5 w-3.5 mr-1" />{importingExcel ? "Importing…" : "Upload Excel"}
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={addItemRow}>
+                    <Plus className="h-3.5 w-3.5 mr-1" />Add Item
+                  </Button>
+                </div>
               </div>
+              <p className="text-[11px] text-muted-foreground mb-3">
+                Columns: Item, Category, Qty, Unit, Total Cost — unknown categories are created automatically.
+                An optional Date column lets rows carry their own date — different dates in the file are
+                saved as separate expense records. Payment Method, Status and Invoice # columns fill in the fields above.
+              </p>
               <div className="overflow-x-auto rounded-lg border border-border/60">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
@@ -725,6 +1015,7 @@ const ExpensesPage: React.FC = () => {
                       <th className="text-right p-2 w-24">Qty *</th>
                       <th className="text-left p-2 w-24">Unit</th>
                       <th className="text-right p-2 w-28">Total Cost *</th>
+                      {hasExcelItems && <th className="text-left p-2 w-36">Date</th>}
                       <th className="p-2 w-10"></th>
                     </tr>
                   </thead>
@@ -735,26 +1026,60 @@ const ExpensesPage: React.FC = () => {
                           <Input value={item.itemName} onChange={(e) => updateItemRow(index, { itemName: e.target.value })} placeholder="e.g. Chicken" />
                         </td>
                         <td className="p-2">
-                          <select value={item.category} onChange={(e) => updateItemRow(index, { category: e.target.value })} className="w-full h-10 rounded-md border px-2 py-2 text-sm">
+                          <select
+                            value={item.category}
+                            onChange={(e) => updateItemRow(index, { category: e.target.value, newCategoryName: e.target.value === OTHER_CATEGORY_VALUE ? item.newCategoryName : undefined })}
+                            className="w-full h-10 rounded-md border px-2 py-2 text-sm"
+                          >
                             <option value="">Select</option>
                             {navCategories.map((c) => (
                               <option key={c._id} value={c._id}>{c.name}</option>
                             ))}
+                            <option value={OTHER_CATEGORY_VALUE}>Other…</option>
                           </select>
+                          {item.category === OTHER_CATEGORY_VALUE && (
+                            <Input
+                              className="mt-1"
+                              placeholder="Enter category name"
+                              value={item.newCategoryName || ""}
+                              onChange={(e) => updateItemRow(index, { newCategoryName: e.target.value })}
+                            />
+                          )}
                         </td>
                         <td className="p-2">
                           <Input type="number" step="any" value={item.quantity || ""} onChange={(e) => updateItemRow(index, { quantity: parseFloat(e.target.value) || 0 })} className="text-right" />
                         </td>
                         <td className="p-2">
-                          <select value={item.unit} onChange={(e) => updateItemRow(index, { unit: e.target.value })} className="w-full h-10 rounded-md border px-2 py-2 text-sm">
+                          <select
+                            value={UNITS.includes(item.unit) ? item.unit : "Other"}
+                            onChange={(e) => updateItemRow(index, { unit: e.target.value === "Other" ? "" : e.target.value })}
+                            className="w-full h-10 rounded-md border px-2 py-2 text-sm"
+                          >
                             {UNITS.map((u) => (
                               <option key={u} value={u}>{u}</option>
                             ))}
                           </select>
+                          {!UNITS.includes(item.unit) && (
+                            <Input
+                              className="mt-1"
+                              placeholder="Enter unit"
+                              value={item.unit}
+                              onChange={(e) => updateItemRow(index, { unit: e.target.value })}
+                            />
+                          )}
                         </td>
                         <td className="p-2">
                           <Input type="number" step="any" value={item.totalCost || ""} onChange={(e) => updateItemRow(index, { totalCost: parseFloat(e.target.value) || 0 })} className="text-right font-semibold text-primary" />
                         </td>
+                        {hasExcelItems && (
+                          <td className="p-2">
+                            {item.fromExcel ? (
+                              <Input type="date" value={item.date || batchDate} onChange={(e) => updateItemRow(index, { date: e.target.value })} />
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </td>
+                        )}
                         <td className="p-2 text-center">
                           {items.length > 1 && (
                             <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => removeItemRow(index)}>

@@ -6,7 +6,7 @@ import type { OrderItem } from '@/context/RestaurantContext';
 
 interface OrderCardProps {
   item: OrderItem;
-  onStatusChange?: (itemId: string, status: OrderItem['status']) => void;
+  onStatusChange?: (itemId: string, status: OrderItem['status'], batch?: number) => void;
   showStatusButtons?: boolean;
 }
 
@@ -26,6 +26,7 @@ const OrderCard: React.FC<OrderCardProps> = ({ item, onStatusChange, showStatusB
           <span className="text-sm text-muted-foreground">×{item.quantity}</span>
           <span className="text-sm font-medium text-primary">₹{item.menuItem.price * item.quantity}</span>
         </div>
+        {item.note && <p className="text-xs text-destructive font-medium mt-0.5 truncate">⚠ {item.note}</p>}
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">
         <Badge className={`${statusColors[item.status]} capitalize text-xs`}>
@@ -35,7 +36,7 @@ const OrderCard: React.FC<OrderCardProps> = ({ item, onStatusChange, showStatusB
           <div className="flex gap-1">
             {item.status === 'added' && (
               <button
-                onClick={() => onStatusChange(item.menuItem.id, 'cooking')}
+                onClick={() => onStatusChange(item.menuItem.id, 'cooking', item.batch)}
                 className="text-xs px-2 py-1 rounded-md bg-primary text-primary-foreground font-medium"
               >
                 Cook
@@ -43,7 +44,7 @@ const OrderCard: React.FC<OrderCardProps> = ({ item, onStatusChange, showStatusB
             )}
             {item.status === 'cooking' && (
               <button
-                onClick={() => onStatusChange(item.menuItem.id, 'ready')}
+                onClick={() => onStatusChange(item.menuItem.id, 'ready', item.batch)}
                 className="text-xs px-2 py-1 rounded-md bg-success text-success-foreground font-medium"
               >
                 Ready
@@ -51,7 +52,7 @@ const OrderCard: React.FC<OrderCardProps> = ({ item, onStatusChange, showStatusB
             )}
             {item.status === 'ready' && (
               <button
-                onClick={() => onStatusChange(item.menuItem.id, 'completed')}
+                onClick={() => onStatusChange(item.menuItem.id, 'completed', item.batch)}
                 className="text-xs px-2 py-1 rounded-md bg-muted text-muted-foreground font-medium"
               >
                 Done

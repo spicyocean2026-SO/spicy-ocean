@@ -57,6 +57,7 @@ const createSchema = z.object({
         price: z.number().min(0),
         category: z.string().optional(),
         quantity: z.number().int().min(1),
+        note: z.string().optional(),
       })
     )
     .min(1, "Add at least one item"),
@@ -88,19 +89,16 @@ export async function POST(request: Request) {
     }
 
     if (order) {
-      // Merge into the running order as a NEW batch so the kitchen can tell the
-      // latest additions apart from earlier rounds. Re-ordered items resurface
-      // in the new batch (their quantity grows) and freshly added items join it.
+      // Append as a NEW batch so the kitchen can tell the latest additions
+      // apart from earlier rounds. Each item always becomes its own new line —
+      // even a re-ordered item keeps its own quantity in the new batch rather
+      // than being summed into the earlier round's line — so the KOT shows the
+      // fresh addition on its own (e.g. Qty 1) instead of a merged running
+      // total. The customer invoice merges same-item lines back together
+      // (see mergeBillItems in src/lib/bill.ts) when the bill is generated.
       const nextBatch = Math.max(1, ...order.items.map((i: any) => i.batch ?? 1)) + 1;
       for (const incoming of items) {
-        const existing = order.items.find((i: any) => i.menuItemId === incoming.menuItemId);
-        if (existing) {
-          existing.quantity += incoming.quantity;
-          existing.batch = nextBatch;
-          existing.status = "added";
-        } else {
-          order.items.push({ ...incoming, status: "added", batch: nextBatch } as any);
-        }
+        order.items.push({ ...incoming, status: "added", batch: nextBatch } as any);
       }
       await order.save();
     } else {

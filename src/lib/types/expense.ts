@@ -28,6 +28,7 @@ export type PaginationMeta = {
   limit: number;
   totalCount: number;
   totalPages: number;
+  totalAmount: number;
 };
 
 export type ExpenseSummary = {

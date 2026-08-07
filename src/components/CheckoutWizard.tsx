@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { TableOrder } from "@/context/RestaurantContext";
-import { computeBill, DiscountType } from "@/lib/bill";
+import { computeBill, DiscountType, mergeBillItems } from "@/lib/bill";
 
 interface CheckoutWizardProps {
   order: TableOrder;
@@ -40,7 +40,9 @@ const CheckoutWizard: React.FC<CheckoutWizardProps> = ({
   const [step, setStep] = useState<Step>(1);
 
   // Locally editable copy of the line items (cashier can remove lines in step 1).
-  const [items, setItems] = useState(order.items);
+  // The order may hold several lines for the same item across kitchen rounds
+  // (see the KOT) — the invoice merges them into one line each with the total qty.
+  const [items, setItems] = useState(() => mergeBillItems(order.items));
   const [removingId, setRemovingId] = useState<string | null>(null);
 
   const [discountType, setDiscountType] = useState<DiscountType>(order.discountType ?? "amount");

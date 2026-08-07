@@ -25,17 +25,22 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 const patchSchema = z.object({
-  // Update specific items' kitchen status.
-  itemStatuses: z.array(z.object({ menuItemId: z.string(), status: z.enum(ITEM_STATUSES) })).optional(),
+  // Update specific items' kitchen status. `batch` targets one specific KOT
+  // line (a table can have several lines for the same item across rounds);
+  // omit it to apply the status to every line for that menu item.
+  itemStatuses: z.array(z.object({ menuItemId: z.string(), batch: z.number().int().optional(), status: z.enum(ITEM_STATUSES) })).optional(),
   // Set every item to one status (e.g. mark whole order done).
   allStatus: z.enum(ITEM_STATUSES).optional(),
-  // Change quantity / remove (quantity 0 removes the item).
+  // Change quantity / remove (quantity 0 removes the item). Removal clears
+  // every line for that menu item — the customer invoice shows one merged
+  // line per item, so removing it removes all of its rounds.
   itemQuantities: z.array(z.object({ menuItemId: z.string(), quantity: z.number().int().min(0) })).optional(),
   paymentStatus: z.enum(["pending", "paid"]).optional(),
   tableFreed: z.boolean().optional(),
   // Mark these items as fully printed to the kitchen (printedQty = quantity),
-  // so the next KOT only prints newly added quantity.
-  markPrintedItemIds: z.array(z.string()).optional(),
+  // so the next KOT only prints newly added quantity. `batch` targets one
+  // specific line, same as itemStatuses above.
+  markPrintedItemIds: z.array(z.object({ menuItemId: z.string(), batch: z.number().int().optional() })).optional(),
 });
 
 // PATCH /api/orders/[id] — update item statuses, quantities, or payment.
@@ -62,21 +67,30 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     if (itemStatuses) {
       for (const u of itemStatuses) {
-        const it = order.items.find((i: any) => i.menuItemId === u.menuItemId);
-        if (it) it.status = u.status;
+        const matches = u.batch != null
+          ? order.items.filter((i: any) => i.menuItemId === u.menuItemId && (i.batch ?? 1) === u.batch)
+          : order.items.filter((i: any) => i.menuItemId === u.menuItemId);
+        matches.forEach((it: any) => { it.status = u.status; });
       }
     }
     if (itemQuantities) {
       for (const u of itemQuantities) {
-        const it = order.items.find((i: any) => i.menuItemId === u.menuItemId);
-        if (it) it.quantity = u.quantity;
+        if (u.quantity === 0) {
+          // Remove every line for this menu item (all rounds/batches).
+          order.items = order.items.filter((i: any) => i.menuItemId !== u.menuItemId) as any;
+        } else {
+          const it = order.items.find((i: any) => i.menuItemId === u.menuItemId);
+          if (it) it.quantity = u.quantity;
+        }
       }
       order.items = order.items.filter((i: any) => i.quantity > 0) as any;
     }
     if (markPrintedItemIds) {
-      for (const id of markPrintedItemIds) {
-        const it = order.items.find((i: any) => i.menuItemId === id);
-        if (it) it.printedQty = it.quantity;
+      for (const u of markPrintedItemIds) {
+        const matches = u.batch != null
+          ? order.items.filter((i: any) => i.menuItemId === u.menuItemId && (i.batch ?? 1) === u.batch)
+          : order.items.filter((i: any) => i.menuItemId === u.menuItemId);
+        matches.forEach((it: any) => { it.printedQty = it.quantity; });
       }
     }
     if (paymentStatus) order.paymentStatus = paymentStatus;

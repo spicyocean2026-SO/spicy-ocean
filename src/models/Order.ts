@@ -18,6 +18,8 @@ const OrderItemSchema = new Schema(
     // every later add to the same running order bumps the batch, so the kitchen
     // can separate the newest additions from earlier ones.
     batch: { type: Number, default: 1 },
+    // Customer customization, e.g. "extra spicy", "less spicy" — shown on the KOT.
+    note: { type: String, default: "" },
   },
   { _id: false }
 );
@@ -125,6 +127,7 @@ export function serializeOrder(doc: any) {
       status: i.status,
       printedQty: i.printedQty ?? 0,
       batch: i.batch ?? 1,
+      note: i.note || undefined,
     })),
   };
 }

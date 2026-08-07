@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Printer, ChefHat, PackageOpen, Coffee, Palmtree, CheckCheck, LayoutGrid, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,6 +18,7 @@ const labelFor = (o: TableOrder) =>
 const KitchenPage: React.FC = () => {
   const { activeOrders, updateItemStatus, markItemsPrinted } = useRestaurant();
   const [view, setView] = useState<'tables' | 'items'>('tables');
+  const router = useRouter();
 
   // Only orders that still have items to cook.
   const orders = activeOrders.filter((o) => o.items.some((i) => isPending(i.status)));
@@ -25,14 +27,14 @@ const KitchenPage: React.FC = () => {
   const aggregated = (() => {
     const map = new Map<string, {
       menuItemId: string; name: string; totalQty: number;
-      sources: { orderId: string; label: string; qty: number }[];
+      sources: { orderId: string; label: string; qty: number; note?: string }[];
     }>();
     orders.forEach((o) => {
       o.items.filter((i) => isPending(i.status)).forEach((i) => {
         const key = i.menuItem.id;
         const entry = map.get(key) ?? { menuItemId: key, name: i.menuItem.name, totalQty: 0, sources: [] };
         entry.totalQty += i.quantity;
-        if (o.orderId) entry.sources.push({ orderId: o.orderId, label: labelFor(o), qty: i.quantity });
+        if (o.orderId) entry.sources.push({ orderId: o.orderId, label: labelFor(o), qty: i.quantity, note: i.note });
         map.set(key, entry);
       });
     });
@@ -51,7 +53,7 @@ const KitchenPage: React.FC = () => {
     }
 
     const printContent = toPrint
-      .map((i) => `${i.menuItem.name} x${i.quantity} - ₹${i.menuItem.price * i.quantity}`)
+      .map((i) => `${i.menuItem.name} x${i.quantity} - ₹${i.menuItem.price * i.quantity}${i.note ? `\n  ** ${i.note} **` : ''}`)
       .join('\n');
     const label = labelFor(order);
     const w = window.open('', '_blank');
@@ -68,14 +70,14 @@ ${'─'.repeat(30)}
     }
 
     if (order.orderId) {
-      markItemsPrinted(order.orderId, toPrint.map((i) => i.menuItem.id));
+      markItemsPrinted(order.orderId, toPrint.map((i) => ({ menuItemId: i.menuItem.id, batch: i.batch })));
     }
   };
 
   const markAllReady = (order: TableOrder) => {
     if (!order.orderId) return;
     order.items.forEach((i) => {
-      if (isPending(i.status)) updateItemStatus(order.orderId!, i.menuItem.id, 'ready');
+      if (isPending(i.status)) updateItemStatus(order.orderId!, i.menuItem.id, 'ready', i.batch);
     });
   };
 
@@ -136,7 +138,7 @@ ${'─'.repeat(30)}
                   </div>
                   <div className="flex flex-wrap gap-1 mt-1.5 pl-10">
                     {entry.sources.map((s, idx) => (
-                      <Badge key={idx} className="text-[10px] bg-muted text-muted-foreground font-normal">{s.label} ×{s.qty}</Badge>
+                      <Badge key={idx} className="text-[10px] bg-muted text-muted-foreground font-normal">{s.label} ×{s.qty}{s.note ? ` (${s.note})` : ''}</Badge>
                     ))}
                   </div>
                 </div>
@@ -160,12 +162,17 @@ ${'─'.repeat(30)}
               const maxBatch = batches[batches.length - 1] ?? 1;
               const renderItem = (item: typeof pending[number]) => (
                 <OrderCard key={item.menuItem.id} item={item} showStatusButtons
-                  onStatusChange={(itemId, status) => order.orderId && updateItemStatus(order.orderId, itemId, status)} />
+                  onStatusChange={(itemId, status, batch) => order.orderId && updateItemStatus(order.orderId, itemId, status, batch)} />
               );
+              const goToTable = order.type === 'DINE_IN' ? () => router.push(`/?table=${order.tableNumber}`) : undefined;
               return (
                 <motion.div key={order.orderId} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }}
                   className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-                  <div className="flex items-center justify-between px-4 py-3 gradient-primary text-primary-foreground">
+                  <div
+                    onClick={goToTable}
+                    className={`flex items-center justify-between px-4 py-3 gradient-primary text-primary-foreground ${goToTable ? 'cursor-pointer hover:opacity-90' : ''}`}
+                    title={goToTable ? 'Open this table in Dine-In' : undefined}
+                  >
                     <div className="flex items-center gap-2">
                       {typeInfo.icon}
                       <h3 className="font-semibold">{labelFor(order)}</h3>

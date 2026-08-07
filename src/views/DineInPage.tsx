@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, ArrowLeft, Minus, Plus, ShoppingCart, Trash2, Send, Loader2, DoorOpen, Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -71,17 +71,30 @@ const DineInPage: React.FC = () => {
     );
   };
   const removeFromCart = (id: string) => setCart((prev) => prev.filter((c) => c.menuItem.id !== id));
+  const [orderNote, setOrderNote] = useState('');
 
   const cartTotal = cart.reduce((s, c) => s + c.menuItem.price * c.quantity, 0);
 
-  const openTable = (t: number) => { setSelectedTable(t); setCart([]); setShowCart(false); };
+  const openTable = (t: number) => { setSelectedTable(t); setCart([]); setShowCart(false); setOrderNote(''); };
+
+  // Deep link from the Kitchen dashboard — clicking a table there (e.g. "/?table=3")
+  // sends the waiter straight into that table's menu-adding view.
+  useEffect(() => {
+    const tableParam = new URLSearchParams(window.location.search).get('table');
+    if (!tableParam) return;
+    const t = Number(tableParam);
+    if (Number.isFinite(t) && t > 0) openTable(t);
+    window.history.replaceState(null, '', window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSend = async () => {
     if (!selectedTable || cart.length === 0) return;
     setSending(true);
-    const res = await placeOrder({ type: 'DINE_IN', tableNumber: selectedTable, items: cart });
+    const note = orderNote.trim() || undefined;
+    const res = await placeOrder({ type: 'DINE_IN', tableNumber: selectedTable, items: cart.map((c) => ({ ...c, note })) });
     setSending(false);
-    if (res) { setCart([]); setShowCart(false); }
+    if (res) { setCart([]); setShowCart(false); setOrderNote(''); }
   };
 
   const handleClose = async (order: TableOrder) => {
@@ -103,8 +116,8 @@ const DineInPage: React.FC = () => {
     setSelectedTable(null);
   };
 
-  const serveItem = (order: TableOrder, menuItemId: string) => {
-    if (order.orderId) updateItemStatus(order.orderId, menuItemId, 'completed');
+  const serveItem = (order: TableOrder, menuItemId: string, batch?: number) => {
+    if (order.orderId) updateItemStatus(order.orderId, menuItemId, 'completed', batch);
   };
 
   // ---- Table selection screen ----
@@ -255,31 +268,44 @@ const DineInPage: React.FC = () => {
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Sent to kitchen</p>
                   {sentOrder.items.some((i) => i.status === 'ready') && (
                     <button
-                      onClick={() => sentOrder.items.forEach((i) => i.status === 'ready' && serveItem(sentOrder, i.menuItem.id))}
+                      onClick={() => sentOrder.items.forEach((i) => i.status === 'ready' && serveItem(sentOrder, i.menuItem.id, i.batch))}
                       className="text-[11px] font-medium text-success hover:underline">
                       Serve all ready
                     </button>
                   )}
                 </div>
-                {sentOrder.items.map((item) => {
-                  const st = SENT_STATUS[item.status] ?? SENT_STATUS.added;
-                  return (
-                    <div key={item.menuItem.id} className="flex items-center justify-between gap-3 py-2 border-b border-border last:border-0">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-foreground truncate">{item.menuItem.name}</p>
-                        <p className="text-xs text-muted-foreground">×{item.quantity} · ₹{item.menuItem.price * item.quantity}</p>
-                      </div>
-                      {item.status === 'ready' ? (
-                        <button onClick={() => serveItem(sentOrder, item.menuItem.id)}
-                          className="px-3 py-1.5 rounded-lg bg-success text-success-foreground text-xs font-medium flex items-center gap-1 flex-shrink-0">
-                          <Check className="w-3.5 h-3.5" /> Serve
-                        </button>
-                      ) : (
-                        <span className={`text-[10px] px-2 py-1 rounded-md font-medium capitalize flex-shrink-0 ${st.cls}`}>{st.label}</span>
-                      )}
-                    </div>
-                  );
-                })}
+                {Object.entries(
+                  sentOrder.items.reduce<Record<number, typeof sentOrder.items>>((acc, item) => {
+                    const b = item.batch ?? 1;
+                    (acc[b] ??= []).push(item);
+                    return acc;
+                  }, {})
+                ).map(([batch, batchItems]) => (
+                  <div key={batch}>
+                    {batchItems[0]?.note && (
+                      <p className="text-xs text-primary italic pt-2">Note: {batchItems[0].note}</p>
+                    )}
+                    {batchItems.map((item) => {
+                      const st = SENT_STATUS[item.status] ?? SENT_STATUS.added;
+                      return (
+                        <div key={`${item.menuItem.id}-${batch}`} className="flex items-center justify-between gap-3 py-2 border-b border-border last:border-0">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-foreground truncate">{item.menuItem.name}</p>
+                            <p className="text-xs text-muted-foreground">×{item.quantity} · ₹{item.menuItem.price * item.quantity}</p>
+                          </div>
+                          {item.status === 'ready' ? (
+                            <button onClick={() => serveItem(sentOrder, item.menuItem.id, item.batch)}
+                              className="px-3 py-1.5 rounded-lg bg-success text-success-foreground text-xs font-medium flex items-center gap-1 flex-shrink-0">
+                              <Check className="w-3.5 h-3.5" /> Serve
+                            </button>
+                          ) : (
+                            <span className={`text-[10px] px-2 py-1 rounded-md font-medium capitalize flex-shrink-0 ${st.cls}`}>{st.label}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
             )}
 
@@ -303,6 +329,15 @@ const DineInPage: React.FC = () => {
                   <button onClick={() => removeFromCart(item.menuItem.id)} className="text-destructive p-1"><Trash2 className="w-4 h-4" /></button>
                 </div>
               ))}
+              {cart.length > 0 && (
+                <input
+                  type="text"
+                  value={orderNote}
+                  onChange={(e) => setOrderNote(e.target.value)}
+                  placeholder="Note for kitchen e.g. extra spicy, less spicy…"
+                  className="mt-3 w-full px-3 py-2 rounded-lg bg-muted border-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+              )}
             </div>
           </div>
 

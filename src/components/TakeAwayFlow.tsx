@@ -7,6 +7,7 @@ import { Search, ArrowLeft, Minus, Plus, ShoppingCart, Trash2, Send, Loader2, Lu
 import { useRestaurant, CartLine, MenuItem, TableOrder } from '@/context/RestaurantContext';
 import FoodItemCard from '@/components/FoodItemCard';
 import OrderCard from '@/components/OrderCard';
+import { mergeBillItems } from '@/lib/bill';
 import { SPECIAL_CATEGORY } from '@/lib/categories';
 import { getFoodType } from '@/lib/foodType';
 import { useResorts } from '@/hooks/useResorts';
@@ -99,6 +100,7 @@ const TakeAwayFlow: React.FC<TakeAwayFlowProps> = ({ orderType, title, icon: Ico
   const viewed = viewOrderId ? ordersOfType.find((o) => o.orderId === viewOrderId) : null;
   if (viewed) {
     const total = viewed.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
+    const billItems = mergeBillItems(viewed.items);
     return (
       <div className="p-4 md:p-6 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 mb-6">
@@ -111,7 +113,7 @@ const TakeAwayFlow: React.FC<TakeAwayFlowProps> = ({ orderType, title, icon: Ico
           </div>
         </div>
         <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
-          {viewed.items.map((item) => <OrderCard key={item.menuItem.id} item={item} />)}
+          {billItems.map((item) => <OrderCard key={item.menuItem.id} item={item} />)}
           <div className="flex justify-between pt-3 mt-2 border-t border-border font-bold">
             <span>Total</span><span className="text-primary">₹{total.toFixed(0)}</span>
           </div>

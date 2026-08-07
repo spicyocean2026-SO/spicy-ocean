@@ -174,6 +174,7 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
           { $project: { _id: 1, date: 1, items: 1, categoryDoc: 1 } },
         ],
         totalCount: [{ $count: "count" }],
+        totalAmount: [{ $group: { _id: null, sum: { $sum: "$items.totalCost" } } }],
       },
     },
   ];
@@ -181,6 +182,7 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
   const result = await Expense.aggregate([...pipeline, ...facetPipeline]);
   const data = result[0]?.data ?? [];
   const totalCount = result[0]?.totalCount?.[0]?.count ?? 0;
+  const totalAmount = result[0]?.totalAmount?.[0]?.sum ?? 0;
 
   const items = data.map((doc: any) =>
     toExpenseResponse(doc.date, String(doc._id), doc.items, doc.categoryDoc)
@@ -193,6 +195,7 @@ export async function fetchExpenses(params: ExpenseQueryInput) {
       limit: params.limit,
       totalCount,
       totalPages: Math.max(1, Math.ceil(totalCount / params.limit)),
+      totalAmount,
     },
     summary,
   };

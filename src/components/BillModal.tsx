@@ -4,6 +4,7 @@ import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Printer } from 'lucide-react';
 import { useRestaurant, TableOrder } from '@/context/RestaurantContext';
+import { mergeBillItems } from '@/lib/bill';
 
 interface BillModalProps {
   order: TableOrder;
@@ -20,6 +21,9 @@ const BillModal: React.FC<BillModalProps> = ({ order, invoiceNumber, onClose, au
   const billRef = useRef<HTMLDivElement>(null);
   const printedRef = React.useRef(false);
 
+  // The order can hold several lines for the same item across kitchen rounds
+  // (see the KOT) — the customer invoice merges them into one line each.
+  const billItems = mergeBillItems(order.items);
   const computedSubtotal = order.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
   const subtotal = order.billGenerated && order.subtotal ? order.subtotal : computedSubtotal;
   const discountAmount = order.discountAmount || 0;
@@ -69,7 +73,7 @@ td { padding:3px 0; vertical-align:top; }
 <div class="line"></div>
 <table>
   <tr class="bold"><td>Item</td><td class="right">Qty</td><td class="right">Price</td><td class="right">Total</td></tr>
-  ${order.items.map(i => `<tr><td>${i.menuItem.name}</td><td class="right">${i.quantity}</td><td class="right">${i.menuItem.price}</td><td class="right">${i.menuItem.price * i.quantity}</td></tr>`).join('')}
+  ${billItems.map(i => `<tr><td>${i.menuItem.name}</td><td class="right">${i.quantity}</td><td class="right">${i.menuItem.price}</td><td class="right">${i.menuItem.price * i.quantity}</td></tr>`).join('')}
 </table>
 <div class="line"></div>
 <div class="srow"><span>Total Items</span><span>${itemCount}</span></div>
@@ -154,7 +158,7 @@ ${discountAmount > 0 ? `<div class="srow discount"><span>Discount${order.discoun
               <span className="col-span-2 text-right">Price</span>
               <span className="col-span-3 text-right">Total</span>
             </div>
-            {order.items.map(item => (
+            {billItems.map(item => (
               <div key={item.menuItem.id} className="grid grid-cols-12 gap-1 py-1 border-b border-neutral-100 last:border-0">
                 <span className="col-span-5 truncate">{item.menuItem.name}</span>
                 <span className="col-span-2 text-right">{item.quantity}</span>

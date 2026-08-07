@@ -130,7 +130,7 @@ const CounterPage: React.FC = () => {
                     </div>
                     <span className="font-bold text-primary">₹{total.toFixed(0)}</span>
                   </div>
-                  {order.items.map(item => <OrderCard key={item.menuItem.id} item={item} />)}
+                  {order.items.map((item, idx) => <OrderCard key={`${item.menuItem.id}-${item.batch ?? 1}-${idx}`} item={item} />)}
                   <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-border">
                     <button onClick={() => setCheckout({ order, invoice: order.receiptNumber || getNextInvoice() })}
                       className="flex flex-shrink-0 items-center gap-1 px-4 py-2 rounded-lg gradient-primary text-primary-foreground text-sm font-medium">

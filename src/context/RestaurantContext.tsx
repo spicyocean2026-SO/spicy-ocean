@@ -20,6 +20,8 @@ export interface OrderItem {
   status: 'added' | 'cooking' | 'ready' | 'completed';
   printedQty?: number;
   batch?: number;
+  // Customer customization, e.g. "extra spicy", "less spicy" — shown on the KOT.
+  note?: string;
 }
 
 export interface TableOrder {
@@ -68,6 +70,7 @@ export interface RestaurantSettings {
 export interface CartLine {
   menuItem: MenuItem;
   quantity: number;
+  note?: string;
 }
 
 interface RestaurantContextType {
@@ -87,9 +90,9 @@ interface RestaurantContextType {
   getTableOrder: (tableNumber: number) => TableOrder | undefined;
   refreshOrders: () => Promise<void>;
   placeOrder: (input: { type: TableOrder['type']; tableNumber?: number; resortId?: string; resortName?: string; orderId?: string; items: CartLine[] }) => Promise<TableOrder | null>;
-  updateItemStatus: (orderId: string, menuItemId: string, status: OrderItem['status']) => Promise<void>;
+  updateItemStatus: (orderId: string, menuItemId: string, status: OrderItem['status'], batch?: number) => Promise<void>;
   updateItemQuantity: (orderId: string, menuItemId: string, quantity: number) => Promise<void>;
-  markItemsPrinted: (orderId: string, menuItemIds: string[]) => Promise<void>;
+  markItemsPrinted: (orderId: string, items: { menuItemId: string; batch?: number }[]) => Promise<void>;
   markPaid: (orderId: string) => Promise<void>;
   freeTable: (order: TableOrder) => Promise<void>;
   clearOrder: (order: TableOrder) => Promise<void>;
@@ -154,6 +157,7 @@ function mapOrder(o: any): TableOrder {
       status: i.status,
       printedQty: i.printedQty ?? 0,
       batch: i.batch ?? 1,
+      note: i.note || undefined,
     })),
   };
 }
@@ -429,7 +433,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         type, tableNumber, resortId, resortName, orderId,
         items: items.map((c) => ({
           menuItemId: c.menuItem.id, name: c.menuItem.name, price: c.menuItem.price,
-          category: c.menuItem.category, quantity: c.quantity,
+          category: c.menuItem.category, quantity: c.quantity, note: c.note || undefined,
         })),
       }),
     });
@@ -442,10 +446,10 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     return mapOrder(data);
   };
 
-  const updateItemStatus = async (orderId: string, menuItemId: string, status: OrderItem['status']) => {
+  const updateItemStatus = async (orderId: string, menuItemId: string, status: OrderItem['status'], batch?: number) => {
     const res = await fetch(`/api/orders/${orderId}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ itemStatuses: [{ menuItemId, status }] }),
+      body: JSON.stringify({ itemStatuses: [{ menuItemId, batch, status }] }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); toast.error(d?.error || 'Update failed'); return; }
     await refreshOrders();
@@ -460,11 +464,11 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     await refreshOrders();
   };
 
-  const markItemsPrinted = async (orderId: string, menuItemIds: string[]) => {
-    if (menuItemIds.length === 0) return;
+  const markItemsPrinted = async (orderId: string, items: { menuItemId: string; batch?: number }[]) => {
+    if (items.length === 0) return;
     const res = await fetch(`/api/orders/${orderId}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ markPrintedItemIds: menuItemIds }),
+      body: JSON.stringify({ markPrintedItemIds: items }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); toast.error(d?.error || 'Update failed'); return; }
     await refreshOrders();

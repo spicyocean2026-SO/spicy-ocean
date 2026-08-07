@@ -6,6 +6,7 @@ import { Search, Coffee, ArrowLeft, Minus, Plus, ShoppingCart, Trash2, Send, Loa
 import { useRestaurant, CartLine, MenuItem } from '@/context/RestaurantContext';
 import FoodItemCard from '@/components/FoodItemCard';
 import OrderCard from '@/components/OrderCard';
+import { mergeBillItems } from '@/lib/bill';
 
 const categories = ['All', 'Tea', 'Veg Snacks', 'Non-Veg Snacks'];
 
@@ -50,6 +51,7 @@ const TeaSnacksPage: React.FC = () => {
   const viewed = viewOrderId ? tsOrders.find((o) => o.orderId === viewOrderId) : null;
   if (viewed) {
     const total = viewed.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
+    const billItems = mergeBillItems(viewed.items);
     return (
       <div className="p-4 md:p-6 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 mb-6">
@@ -60,7 +62,7 @@ const TeaSnacksPage: React.FC = () => {
           </div>
         </div>
         <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
-          {viewed.items.map((item) => <OrderCard key={item.menuItem.id} item={item} />)}
+          {billItems.map((item) => <OrderCard key={item.menuItem.id} item={item} />)}
           <div className="flex justify-between pt-3 mt-2 border-t border-border font-bold">
             <span>Total</span><span className="text-primary">₹{(total * (1 + settings.taxPercent / 100)).toFixed(0)}</span>
           </div>

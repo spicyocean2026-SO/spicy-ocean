@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon, Calendar, Palmtree } from 'lucide-react';
+import { BarChart3, TrendingUp, ShoppingCart, DollarSign, Award, Download, Loader2, Wallet, Banknote, Smartphone, Percent, Clock, AlertCircle, PieChart as PieIcon, Calendar, Palmtree, FileText, FileSpreadsheet } from 'lucide-react';
 import { useRestaurant } from '@/context/RestaurantContext';
 import PinGate from '@/components/PinGate';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, Legend, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -54,6 +54,27 @@ function startFor(period: FilterPeriod): Date {
 }
 
 const csvCell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+
+const inr = (n: number) => `₹${n.toFixed(0)}`;
+// jsPDF's built-in fonts use WinAnsi encoding and can't render ₹ — it corrupts
+// the whole string. Use a plain "Rs." prefix for PDF only; Excel handles ₹ fine.
+const inrPdf = (n: number) => `Rs. ${n.toFixed(0)}`;
+
+// Fetches the app logo and returns it as a data URL for embedding in exports.
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const res = await fetch('/logo.png');
+    const blob = await res.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
 
 const StatisticsPage: React.FC = () => {
   const { isCounterAuthenticated, settings } = useRestaurant();
@@ -170,6 +191,127 @@ const StatisticsPage: React.FC = () => {
     const a = document.createElement('a');
     a.href = url;
     a.download = `spicy-ocean-stats-${period}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const paymentRows = (fmt: (n: number) => string = inr): [string, string][] => {
+    if (!payments) return [];
+    return [
+      ['Total Sales', fmt(payments.totalRevenue)],
+      ['Cash', `${fmt(payments.cashRevenue)} (${pct(payments.cashRevenue)}%)`],
+      ['UPI', `${fmt(payments.upiRevenue)} (${pct(payments.upiRevenue)}%)`],
+      ['Average Bill', fmt(payments.averageBill)],
+      ['Cash Orders', String(payments.cashOrders)],
+      ['UPI Orders', String(payments.upiOrders)],
+      ['Discount Given', `${fmt(payments.discountGiven)} (${payments.totalDiscountOrders} orders)`],
+      ['Resort Orders', String(payments.resortOrders)],
+      ['Resort Amount', fmt(payments.resortRevenue)],
+      ['Pending Payments', String(payments.pendingPayments)],
+    ];
+  };
+
+  const handleExportPaymentsPDF = async () => {
+    if (!payments) return;
+    const [{ default: jsPDF }, { default: autoTable }, logo] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+      loadLogoDataUrl(),
+    ]);
+    const doc = new jsPDF();
+    const textX = logo ? 40 : 14;
+    if (logo) doc.addImage(logo, 'PNG', 14, 10, 20, 20);
+    doc.setFontSize(16);
+    doc.text('Spicy Ocean', textX, 20);
+    doc.setFontSize(10);
+    doc.text(`Payment Analytics — ${activeLabel}`, textX, 27);
+    autoTable(doc, {
+      startY: 38,
+      head: [['Metric', 'Value']],
+      body: paymentRows(inrPdf),
+    });
+    let nextY = (doc as any).lastAutoTable.finalY + 10;
+    if (pieData.length > 0) {
+      doc.setFontSize(12);
+      doc.text('Payment Distribution', 14, nextY);
+      autoTable(doc, {
+        startY: nextY + 4,
+        head: [['Method', 'Amount', 'Share']],
+        body: pieData.map((d) => [d.name, inrPdf(d.value), `${pct(d.value)}%`]),
+      });
+      nextY = (doc as any).lastAutoTable.finalY + 10;
+    }
+    if (hourly.length > 0) {
+      doc.setFontSize(12);
+      doc.text('Hourly Sales', 14, nextY);
+      autoTable(doc, {
+        startY: nextY + 4,
+        head: [['Hour', 'Revenue']],
+        body: hourly.map((h) => [h.label, inrPdf(h.revenue)]),
+      });
+    }
+    doc.save(`spicy-ocean-payment-analytics-${period}.pdf`);
+  };
+
+  const handleExportPaymentsExcel = async () => {
+    if (!payments) return;
+    const [{ default: ExcelJS }, logo] = await Promise.all([import('exceljs'), loadLogoDataUrl()]);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Payment Analytics');
+    ws.getColumn(1).width = 28;
+    ws.getColumn(2).width = 20;
+
+    if (logo) {
+      const base64 = logo.split(',')[1];
+      const imageId = wb.addImage({ base64, extension: 'png' });
+      ws.addImage(imageId, { tl: { col: 0, row: 0 }, ext: { width: 60, height: 60 } });
+    }
+    ws.mergeCells('C1:D1');
+    ws.getCell('C1').value = 'Spicy Ocean';
+    ws.getCell('C1').font = { bold: true, size: 16 };
+    ws.mergeCells('C2:D2');
+    ws.getCell('C2').value = `Payment Analytics — ${activeLabel}`;
+    ws.getCell('C2').font = { italic: true, size: 11 };
+
+    ws.getRow(5).values = ['Metric', 'Value'];
+    ws.getRow(5).font = { bold: true };
+    let row = 6;
+    paymentRows().forEach((r) => { ws.getRow(row).values = r; row++; });
+
+    if (pieData.length > 0) {
+      row += 1;
+      ws.getRow(row).values = ['Payment Distribution'];
+      ws.getRow(row).font = { bold: true };
+      row++;
+      ws.getRow(row).values = ['Method', 'Amount', 'Share'];
+      ws.getRow(row).font = { bold: true };
+      row++;
+      pieData.forEach((d) => {
+        ws.getRow(row).values = [d.name, inr(d.value), `${pct(d.value)}%`];
+        row++;
+      });
+    }
+
+    if (hourly.length > 0) {
+      row += 1;
+      ws.getRow(row).values = ['Hourly Sales'];
+      ws.getRow(row).font = { bold: true };
+      row++;
+      ws.getRow(row).values = ['Hour', 'Revenue'];
+      ws.getRow(row).font = { bold: true };
+      row++;
+      hourly.forEach((h) => {
+        ws.getRow(row).values = [h.label, inr(h.revenue)];
+        row++;
+      });
+    }
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `spicy-ocean-payment-analytics-${period}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -298,9 +440,21 @@ const StatisticsPage: React.FC = () => {
           {/* Payment Analytics */}
           {payments && (
             <div className="mt-6">
-              <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
-                <Wallet className="w-5 h-5 text-primary" /> Payment Analytics
-              </h3>
+              <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                <h3 className="font-semibold text-foreground flex items-center gap-2">
+                  <Wallet className="w-5 h-5 text-primary" /> Payment Analytics
+                </h3>
+                <div className="flex gap-2">
+                  <button onClick={handleExportPaymentsPDF}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-card border border-border text-foreground flex items-center gap-1.5 hover:bg-muted">
+                    <FileText className="w-3.5 h-3.5" /> PDF
+                  </button>
+                  <button onClick={handleExportPaymentsExcel}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-card border border-border text-foreground flex items-center gap-1.5 hover:bg-muted">
+                    <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                  </button>
+                </div>
+              </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
                 {[
